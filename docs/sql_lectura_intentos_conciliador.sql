@@ -1,0 +1,4 @@
+begin;
+grant select (suscripcion_id,entorno,estado,idempotency_key,mercadopago_preapproval_id) on public.mercadopago_intentos_contratacion_tappad to tappad_activador_privado;
+create policy tappad_edge_intentos_comerciales on public.mercadopago_intentos_contratacion_tappad for select to tappad_activador_privado using (session_user='tappad_login_edge' and entorno='produccion' and estado='creado' and exists(select 1 from public.suscripciones_tappad s where s.id=mercadopago_intentos_contratacion_tappad.suscripcion_id and s.referencia_externa=mercadopago_intentos_contratacion_tappad.mercadopago_preapproval_id));
+commit;
