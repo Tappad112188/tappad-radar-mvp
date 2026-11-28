@@ -25,7 +25,22 @@ if(config){
   el("empresa").onchange=()=>operar(cambiarEmpresa);
   el("buscar-giros").onsubmit=e=>{e.preventDefault();operar(async()=>{const servicio=giros;const rows=await servicio.buscar(el("consulta-giro").value);if(servicio!==giros)return;const list=el("resultados-giros");list.replaceChildren();for(const g of rows){const d=document.createElement("div");d.className="item";d.textContent=g.sistema+" · "+g.descripcion+" ";const b=document.createElement("button");b.type="button";b.textContent="Agregar";b.onclick=()=>operar(async()=>{if(servicio!==giros)return;await servicio.agregarCatalogo(g);await listarGiros()});d.append(b);list.append(d)}if(!rows.length)item(list,"Sin coincidencias. Puedes agregar un giro manual.")})};
   el("manual-giro").onsubmit=e=>{e.preventDefault();operar(async()=>{await giros.agregarManual(el("texto-giro").value);el("texto-giro").value="";await listarGiros()})};
-  el("signup").onsubmit=e=>{e.preventDefault();status("El registro público aún no está habilitado.")};
+  const registroHabilitado=config.REGISTRO_PUBLICO===true;
+  el("signup-button").disabled=!registroHabilitado;
+  el("signup").onsubmit=async e=>{
+   e.preventDefault();
+   if(!registroHabilitado)return status("El registro público aún no está habilitado.");
+   const email=el("signup-email").value.trim(),password=el("signup-password").value;
+   if(password.length<12)return status("Usa al menos 12 caracteres.");
+   el("signup-button").disabled=true;
+   try{
+    const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
+    if(error)throw error;
+    if(data.session){await db.auth.signOut();status("Confirma tu correo antes de continuar.");}
+    else status("Revisa tu correo para confirmar la cuenta.");
+   }catch{status("No fue posible completar el registro. Intenta nuevamente.");}
+   finally{el("signup-password").value="";el("signup-button").disabled=!registroHabilitado;}
+  };
   el("onboarding-form").onsubmit=e=>{e.preventDefault();operar(async()=>{const {error}=await db.rpc("tappad_registrar_cliente",{p_empresa:el("empresa-nueva").value,p_giros:el("giro-inicial").value});if(error)throw error;await refresh()})};
   async function load(user){
    el("onboarding").hidden=true;
