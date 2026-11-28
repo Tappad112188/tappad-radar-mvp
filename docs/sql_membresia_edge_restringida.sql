@@ -1,0 +1,8 @@
+begin;
+create policy tappad_edge_limite_piloto on public.suscripciones_tappad as restrictive for all to tappad_activador_privado using (session_user <> 'tappad_login_edge' or (id=5 and cliente_id=4 and plan_id=1 and proveedor_cobro='mercadopago_produccion')) with check (session_user <> 'tappad_login_edge' or (id=5 and cliente_id=4 and plan_id=1 and proveedor_cobro='mercadopago_produccion'));
+create policy tappad_edge_limite_piloto on public.pagos_tappad as restrictive for all to tappad_activador_privado using (session_user <> 'tappad_login_edge' or (suscripcion_id=5 and proveedor_cobro='mercadopago_produccion')) with check (session_user <> 'tappad_login_edge' or (suscripcion_id=5 and proveedor_cobro='mercadopago_produccion'));
+create policy tappad_edge_limite_piloto on public.activaciones_comerciales_tappad as restrictive for all to tappad_activador_privado using (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5)) with check (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5));
+create policy tappad_edge_limite_piloto on public.acceso_comercial_tappad as restrictive for all to tappad_activador_privado using (session_user <> 'tappad_login_edge' or (cliente_id=4)) with check (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5));
+create policy tappad_edge_limite_piloto on public.planes_tappad as restrictive for all to tappad_activador_privado using (session_user <> 'tappad_login_edge' or (id=1)) with check (session_user <> 'tappad_login_edge' or (id=1));
+grant tappad_activador_privado to tappad_login_edge with inherit false, set true, admin false;
+commit;
