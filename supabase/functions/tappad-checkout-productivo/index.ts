@@ -17,11 +17,12 @@ Deno.serve(async req=>{
  const {data:admin,error:ae}=await db.from("administradores_tappad").select("usuario_id").eq("usuario_id",user.id).eq("habilitado",true).maybeSingle();
  if(ae)return reply({error:"admin_check_failed"},500);
  if(admin)return reply({error:"admin_cannot_purchase"},403);
- const {data:links,error:le}=await db.from("usuarios_clientes_tappad").select("cliente_id").eq("usuario_id",user.id);
+ const {data:links,error:le}=await db.from("usuarios_clientes_tappad").select("cliente_id").eq("usuario_id",user.id).eq("rol","administrador");
  if(le||links?.length!==1)return reply({error:"buyer_link_required"},403);
  const clientId=links[0].cliente_id;
  const {data:client,error:ce}=await db.from("clientes").select("correo,activo").eq("id",clientId).maybeSingle();
  if(ce||!client?.activo||String(client.correo).toLowerCase()!==user.email.toLowerCase())return reply({error:"buyer_client_mismatch"},403);
+ const publico=Deno.env.get("TAPPAD_CHECKOUT_PUBLICO")==="SI";
  const token=Deno.env.get("MERCADOPAGO_PROD_ACCESS_TOKEN");
  if(!token)return reply({error:"configuration_missing"},503);
  const mp=async(path:string)=>{const r=await fetch("https://api.mercadopago.com"+path,{headers:{Authorization:"Bearer "+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw new Error("provider_http_"+r.status);return await r.json();};
@@ -41,14 +42,14 @@ Deno.serve(async req=>{
  const valid=remote.id===mapping.mercadopago_plan_id&&remote.status==="active"&&String(remote.collector_id)===String(seller.id)&&a?.currency_id==="MXN"&&Number(a.transaction_amount)===Number(plan.precio_mxn)&&a.frequency_type==="months"&&Number(a.frequency)===(plan.id===1?1:12)&&Number(plan.precio_mxn)===(plan.id===1?449:4490);
  return {plan_id:plan.id,verified:valid};
  }));
- return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:false,pilot_checkout_enabled:Number(clientId)===4&&user.email?.toLowerCase()==="tappadcons@gmail.com",mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
+ return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:Number(clientId)===4&&user.email?.toLowerCase()==="tappadcons@gmail.com",mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
  }catch{return reply({error:"provider_verification_failed"},502);}
  }
  let body:any;try{body=await req.json()}catch{return reply({error:"invalid_json"},400);}
  if(body?.confirm!=="CREAR_CHECKOUT_PRODUCTIVO"||![1,3].includes(body.plan_id))return reply({error:"explicit_confirmation_required"},400);
  const plan=plans?.find(p=>p.id===body.plan_id);
  const pilot=Number(clientId)===4&&user.email?.toLowerCase()==="tappadcons@gmail.com"&&body.plan_id===1;
- if(!plan||!pilot)return reply({error:"checkout_not_released"},409);
+ if(!plan||!(pilot||(publico&&plan.activo)))return reply({error:"checkout_not_released"},409);
  let seller:any;try{seller=await mp("/users/me");if(!seller.id||seller.site_id!=="MLM"||!Array.isArray(seller.tags)||seller.tags.includes("test_user"))throw Error("seller_invalid");
  const {data:m,error:me}=await db.from("mercadopago_planes_tappad").select("mercadopago_plan_id").eq("entorno","produccion").eq("plan_id",plan.id).single();
  if(me||!m||!/^[a-zA-Z0-9_-]+$/.test(m.mercadopago_plan_id))throw Error("mapping_invalid");
