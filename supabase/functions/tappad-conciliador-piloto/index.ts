@@ -86,7 +86,7 @@ Deno.serve(async(req)=>{
  const [identity]=await tx`select session_user as login,current_user as rol`;
  if(identity.login!=="tappad_login_edge"||identity.rol!=="tappad_activador_privado")throw Error("identity");
  const [sub]=await tx`select id,estado from public.suscripciones_tappad where id=5 and cliente_id=4 and plan_id=1 and referencia_externa=${sid} for update`;
- if(!sub||!["pendiente","activa"].includes(sub.estado))throw Error("sub");
+ if(!sub||!["pendiente","activa","vencida"].includes(sub.estado))throw Error("sub");
  const [access]=await tx`select estado,suscripcion_id,vigente_hasta from public.acceso_comercial_tappad where cliente_id=4 for update`;
  const [old]=await tx`select p.estado,a.id as activacion from public.pagos_tappad p left join public.activaciones_comerciales_tappad a on a.pago_id=p.id where p.suscripcion_id=5 and p.referencia_externa=${c.id} and p.proveedor_cobro='mercadopago_produccion'`;
  if(old?.estado!=="pagado"&&old)throw Error("estado_pago");
@@ -103,6 +103,11 @@ Deno.serve(async(req)=>{
  });
  if(result==="aplicado")aplicados++;else if(result==="existente")existentes++;else pendientes++;
  }
+ await sql.begin(async tx=>{
+ await tx`set local role tappad_reversion_privada`;
+ await tx`set local lock_timeout='5s'`;
+ await tx`select tappad_internal.vencer_piloto()`;
+ });
  }finally{await sql.end({timeout:2});}
  return reply(200,{ok:true,modo:"piloto",aplicados,existentes,pendientes,revertidos,revisionPendiente,renovable});
  }catch{return reply(502,{ok:false,estado:"verificacion_detenida"});}
