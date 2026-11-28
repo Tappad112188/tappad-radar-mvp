@@ -86,7 +86,7 @@ Deno.serve(async(req)=>{
  const [cycle]=await tx`select ${c.fecha}::timestamptz between transaction_timestamp()-interval '7 days' and transaction_timestamp() as reciente,coalesce(${access?.estado==="prueba"?null:access?.vigente_hasta??null}::timestamptz,${c.fecha}::timestamptz)<=transaction_timestamp() as iniciado`;
  if(!cycle.reciente||!cycle.iniciado)return "pendiente";
  if(access&&access.estado!=="prueba"&&(String(access.suscripcion_id)!=="5"||access.estado!=="habilitado"))throw Error("acceso");
- const [pay]=await tx`select tappad_internal.registrar_pago_piloto(${c.id},${c.fecha}::timestamptz) as id`;
+ const [pay]=await tx`select tappad_internal.registrar_pago_comercial(5,${c.id},${c.fecha}::timestamptz,${plan.monto},${sid}) as id`;
  const inicio=access?.estado==="prueba"?c.fecha:access?.vigente_hasta??c.fecha;
  const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"};
  const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(4,5,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+${plan.intervalo}::interval,${tx.json(evidence)}::jsonb) as aplicada`;
