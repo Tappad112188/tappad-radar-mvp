@@ -22,12 +22,12 @@ Deno.serve(async(req)=>{
  const u=await get("/users/me");
  if(String(u.id)!==seller||u.site_id!=="MLM"||(u.tags||[]).includes("test_user"))throw Error("seller");
  const p=await get("/preapproval/"+sid);
- if(String(p.id)!==sid||String(p.collector_id)!==seller)throw Error("identity");
+ if(String(p.id)!==sid||String(p.collector_id)!==seller||String(p.external_reference)!=="430f8e15-4325-44b6-8e97-f77b121c9127")throw Error("identity");
  if(p.status!=="authorized")return reply(200,{ok:true,modo:"solo_lectura",estado:"esperando_autorizacion"});
  const t=p.auto_recurring;
  if(!t||t.currency_id!=="MXN"||Number(t.transaction_amount)!==449||t.frequency!==1||t.frequency_type!=="months")throw Error("terms");
  const rows=await get("/authorized_payments/search?preapproval_id="+sid+"&limit=100&offset=0");
- if(!Array.isArray(rows.results)||rows.results.length>=100)throw Error("pagination");
+ if(!Array.isArray(rows.results)||rows.results.length>=100||!Number.isInteger(rows.paging?.total)||rows.paging.total!==rows.results.length)throw Error("pagination");
  const ids=new Set<string>();
  for(const row of rows.results){
  if(!["processed","approved"].includes(row.status))continue;
@@ -36,6 +36,7 @@ Deno.serve(async(req)=>{
  const pay=await get("/v1/payments/"+id);
  if(String(pay.id)!==id||String(pay.collector_id)!==seller||pay.live_mode!==true|| (pay.preapproval_id && String(pay.preapproval_id)!==sid))throw Error("payment");
  if(pay.status!=="approved")continue;
+ if(Number(pay.transaction_amount_refunded??0)!==0)throw Error("refund");
  if(pay.currency_id!=="MXN"||Number(pay.transaction_amount)!==449||!Number.isFinite(Date.parse(pay.date_approved))||Date.parse(pay.date_approved)>Date.now())throw Error("payment_terms");
  ids.add(id);
  }
