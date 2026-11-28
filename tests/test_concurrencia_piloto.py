@@ -155,3 +155,22 @@ class ConcurrenciaPiloto(unittest.TestCase):
             self.assertFalse(c.execute("SELECT tappad_internal.tappad_aplicar_activacion_comercial(4,5,%s,%s,%s,%s::jsonb)",(pago,inicio,fin,evidencia)).fetchone()[0])
             c.execute("RESET ROLE")
             self.assertEqual(c.execute("SELECT estado,fin_periodo FROM public.suscripciones_tappad WHERE id=5").fetchone(),("activa",fin))
+
+        # Registro anual con RLS de prueba, sin ampliar permisos productivos.
+        with psycopg.connect(DSN) as c:
+            c.execute((ROOT/"sql_registro_pago_comercial.sql").read_text())
+            c.execute("CREATE POLICY registro_anual_ci ON public.pagos_tappad FOR INSERT TO tappad_activador_privado WITH CHECK (suscripcion_id=5 AND monto_mxn=4490 AND estado='pagado' AND proveedor_cobro='mercadopago_produccion')")
+            fecha=c.execute("SELECT now()-interval '1 second'").fetchone()[0]
+        with psycopg.connect(DSN) as c:
+            c.execute("SET SESSION AUTHORIZATION tappad_login_activacion")
+            c.execute("SET LOCAL ROLE tappad_activador_privado")
+            args=(5,"987654323",fecha,4490,"dbc554730f1141a48cf73881a4e9eb96")
+            q="SELECT tappad_internal.registrar_pago_comercial(%s,%s,%s,%s,%s)"
+            a=c.execute(q,args).fetchone()[0]
+            self.assertEqual(a,c.execute(q,args).fetchone()[0])
+            with self.assertRaises(psycopg.Error):
+                with c.transaction():
+                    c.execute(q,(5,"987654324",fecha,449,args[4]))
+        with psycopg.connect(DSN) as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM public.pagos_tappad WHERE referencia_externa='987654323'").fetchone()[0],1)
+            self.assertFalse(c.execute("SELECT has_function_privilege('authenticated','tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text)','execute')").fetchone()[0])
