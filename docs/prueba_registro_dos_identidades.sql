@@ -1,0 +1,14 @@
+begin;
+grant execute on function public.tappad_registrar_cliente(text,text) to authenticated;
+insert into auth.users(id,email,email_confirmed_at) values('f0000000-0000-4000-8000-000000000001','tappad-ci-a@example.invalid',now()),('f0000000-0000-4000-8000-000000000002','tappad-ci-b@example.invalid',now());
+set local role authenticated;
+select set_config('request.jwt.claim.sub','f0000000-0000-4000-8000-000000000001',true);
+select set_config('tappad.test.a',public.tappad_registrar_cliente('CI A','limpieza')::text,true);
+do $$ begin if public.tappad_registrar_cliente('CI A','limpieza')::text<>current_setting('tappad.test.a') then raise exception 'duplicado'; end if; end $$;
+select set_config('request.jwt.claim.sub','f0000000-0000-4000-8000-000000000002',true);
+select set_config('tappad.test.b',public.tappad_registrar_cliente('CI B','mobiliario')::text,true);
+do $$ begin if exists(select 1 from public.usuarios_clientes_tappad where cliente_id=current_setting('tappad.test.a')::bigint) or exists(select 1 from public.clientes_giros_preferencias_tappad where cliente_id=current_setting('tappad.test.a')::bigint) then raise exception 'aislamiento'; end if; end $$;
+reset role;
+do $$ begin if (select count(*) from public.clientes where id in(current_setting('tappad.test.a')::bigint,current_setting('tappad.test.b')::bigint) and activo)<>2 or exists(select 1 from public.acceso_comercial_tappad where cliente_id in(current_setting('tappad.test.a')::bigint,current_setting('tappad.test.b')::bigint)) then raise exception 'acceso indebido'; end if; end $$;
+rollback;
+select true as prueba_dos_identidades;
