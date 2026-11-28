@@ -7,14 +7,14 @@ on:
         required: true
         type: string
       confirmar:
-        description: PLANES, CREAR_PLANES, VERIFICAR, ACTIVAR, PILOTO_LECTURA o PILOTO_APLICAR
+        description: PLANES, CREAR_PLANES, VERIFICAR, ACTIVAR, PILOTO_LECTURA, PILOTO_APLICAR o PILOTO_CONCURRENCIA
         required: true
         type: string
 permissions:
   contents: read
 jobs:
   activar:
-    if: ${{ (inputs.confirmar == 'ACTIVAR' || inputs.confirmar == 'VERIFICAR' || inputs.confirmar == 'PLANES' || inputs.confirmar == 'CREAR_PLANES' || inputs.confirmar == 'PILOTO_LECTURA' || inputs.confirmar == 'PILOTO_APLICAR' || inputs.confirmar == 'PILOTO_SQL') }}
+    if: ${{ (inputs.confirmar == 'ACTIVAR' || inputs.confirmar == 'VERIFICAR' || inputs.confirmar == 'PLANES' || inputs.confirmar == 'CREAR_PLANES' || inputs.confirmar == 'PILOTO_LECTURA' || inputs.confirmar == 'PILOTO_APLICAR' || inputs.confirmar == 'PILOTO_SQL' || inputs.confirmar == 'PILOTO_CONCURRENCIA') }}
     runs-on: ubuntu-latest
     environment: activacion-comercial
     concurrency:
@@ -148,6 +148,36 @@ jobs:
                       cur.execute("SELECT tappad_internal.registrar_pago_piloto(%s,%s)",(pid,fecha))
                       assert a==cur.fetchone()[0]
                       print("IDENTIDAD_Y_REGISTRO_IDEMPOTENTE_OK")
+              finally:
+                  conn.rollback()
+          PY
+
+      - name: Prueba coordinada de bloqueo GitHub y Edge
+        if: ${{ inputs.confirmar == 'PILOTO_CONCURRENCIA' }}
+        env:
+          TAPPAD_POSTGRES_DSN: ${{ secrets.TAPPAD_POSTGRES_DSN }}
+        run: |
+          python - <<'PY'
+          import os, time, psycopg
+          with psycopg.connect(os.environ["TAPPAD_POSTGRES_DSN"], connect_timeout=10) as conn:
+              try:
+                  with conn.cursor() as cur:
+                      cur.execute("SET LOCAL ROLE tappad_activador_privado")
+                      cur.execute("SELECT session_user,current_user")
+                      assert cur.fetchone()==("tappad_login_activacion","tappad_activador_privado")
+                      cur.execute("SELECT estado FROM public.suscripciones_tappad WHERE id=5 FOR UPDATE")
+                      assert cur.fetchone()==("pendiente",)
+                      cur.execute("SELECT pg_advisory_xact_lock(20261128,501)")
+                      print("GITHUB_BLOQUEO_ADQUIRIDO",flush=True)
+                      deadline=time.monotonic()+120
+                      while time.monotonic()<deadline:
+                          cur.execute("SELECT pg_try_advisory_lock(20261128,502)")
+                          if not cur.fetchone()[0]:
+                              print("EDGE_CONCURRENTE_DETECTADA",flush=True)
+                              break
+                          cur.execute("SELECT pg_advisory_unlock(20261128,502)")
+                          time.sleep(1)
+                      else: raise RuntimeError("Tiempo agotado")
               finally:
                   conn.rollback()
           PY
