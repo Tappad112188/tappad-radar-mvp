@@ -23,7 +23,12 @@ Deno.serve(async(req)=>{
  if(rows.length!==1||String(rows[0].id)!=="5"||rows[0].referencia_externa!=="dbc554730f1141a48cf73881a4e9eb96")throw Error("alcance");
  const [p]=await tx`select has_table_privilege(current_user,'public.pagos_tappad','INSERT') as escritura`;
  if(p.escritura)throw Error("privilegios");
- return {ok:true,identidad:true,alcance_piloto:true,escritura_pagos:false};
+ await tx`set local role tappad_activador_privado`;
+ const [role]=await tx`select current_user as rol,session_user as login,has_column_privilege(current_user,'public.pagos_tappad','suscripcion_id','INSERT') as registro,has_function_privilege(current_user,'tappad_internal.registrar_pago_piloto(text,timestamptz)','EXECUTE') as funcion`;
+ if(role.rol!=="tappad_activador_privado"||role.login!=="tappad_login_edge"||!role.registro||!role.funcion)throw Error("rol");
+ const [scope]=await tx`select (select count(*) from public.suscripciones_tappad where id<>5)::int as subs,(select count(*) from public.pagos_tappad where suscripcion_id<>5)::int as pagos,(select count(*) from public.activaciones_comerciales_tappad where cliente_id<>4 or suscripcion_id<>5)::int as activaciones,(select count(*) from public.acceso_comercial_tappad where cliente_id<>4)::int as accesos,(select count(*) from public.planes_tappad where id<>1)::int as planes`;
+ if(Object.values(scope).some(v=>v!==0))throw Error("rls");
+ return {ok:true,identidad:true,alcance_piloto:true,rol_comercial:true,permisos_registro:true,filas_ajenas:0,modo:"solo_lectura"};
  });
  return reply(200,result);
  }catch{return reply(502,{ok:false,estado:"validacion_fallida"});}finally{if(sql)await sql.end({timeout:2}).catch(()=>{});}
