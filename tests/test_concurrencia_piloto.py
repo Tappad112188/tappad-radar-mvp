@@ -174,3 +174,48 @@ class ConcurrenciaPiloto(unittest.TestCase):
         with psycopg.connect(DSN) as c:
             self.assertEqual(c.execute("SELECT count(*) FROM public.pagos_tappad WHERE referencia_externa='987654323'").fetchone()[0],1)
             self.assertFalse(c.execute("SELECT has_function_privilege('authenticated','tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text)','execute')").fetchone()[0])
+
+        # Usar las politicas productivas exactas con una suscripcion anual distinta del piloto.
+        with psycopg.connect(DSN) as c:
+            c.execute("GRANT tappad_activador_privado TO tappad_login_edge")
+            c.execute((ROOT/"sql_membresia_edge_restringida.sql").read_text())
+            c.execute((ROOT/"sql_limites_reversion_edge.sql").read_text())
+            c.execute((ROOT/"sql_rls_comercial_general.sql").read_text())
+            c.execute((ROOT/"sql_rls_reversion_general.sql").read_text())
+            c.execute("DROP POLICY registro_anual_ci ON public.pagos_tappad")
+            c.execute("INSERT INTO public.suscripciones_tappad VALUES(6,8,3,'mercadopago_produccion','annual-ci','pendiente',null,null),(7,9,3,'mercadopago_prueba','test-ci','pendiente',null,null)")
+            fecha,fin=c.execute("SELECT now()-interval '1 second',now()-interval '1 second'+interval '1 year'").fetchone()
+        for remoto,estado in (("refunded","reembolsado"),("charged_back","contracargo")):
+            pid="987654325" if remoto=="refunded" else "987654326"
+            with psycopg.connect(DSN) as c:
+                c.execute("DELETE FROM tappad_internal.auditoria_estados_mercadopago WHERE suscripcion_id=6")
+                c.execute("DELETE FROM public.activaciones_comerciales_tappad WHERE suscripcion_id=6")
+                c.execute("DELETE FROM public.acceso_comercial_tappad WHERE cliente_id=8")
+                c.execute("DELETE FROM public.pagos_tappad WHERE suscripcion_id=6")
+                c.execute("UPDATE public.suscripciones_tappad SET estado='pendiente',fin_periodo=NULL WHERE id=6")
+            evidencia=json.dumps(dict(verificacion_remota="confirmada",entorno="produccion",seller_id="11",payment_id=pid,preapproval_id="annual-ci",origen="consulta_directa_mercadopago"))
+            with psycopg.connect(DSN) as c:
+                c.execute("SET SESSION AUTHORIZATION tappad_login_edge")
+                c.execute("SET LOCAL ROLE tappad_activador_privado")
+                self.assertEqual(c.execute("SELECT count(*) FROM public.suscripciones_tappad WHERE id=7").fetchone()[0],0)
+                args=(6,pid,fecha,4490,"annual-ci")
+                pago=c.execute(q,args).fetchone()[0]
+                self.assertEqual(pago,c.execute(q,args).fetchone()[0])
+                with self.assertRaises(psycopg.Error):
+                    with c.transaction():
+                        c.execute(q,(6,"987654327",fecha,449,"annual-ci"))
+                aq="SELECT tappad_internal.tappad_aplicar_activacion_comercial(8,6,%s,%s,%s,%s::jsonb)"
+                self.assertTrue(c.execute(aq,(pago,fecha,fin,evidencia)).fetchone()[0])
+                self.assertFalse(c.execute(aq,(pago,fecha,fin,evidencia)).fetchone()[0])
+            with psycopg.connect(DSN) as c:
+                self.assertEqual(c.execute("SELECT estado,vigente_hasta FROM public.acceso_comercial_tappad WHERE cliente_id=8").fetchone(),("habilitado",fin))
+                c.execute("SET SESSION AUTHORIZATION tappad_login_edge")
+                c.execute("SET LOCAL ROLE tappad_reversion_privada")
+                self.assertEqual(c.execute("SELECT count(*) FROM public.suscripciones_tappad WHERE id=7").fetchone()[0],0)
+                rq="SELECT tappad_internal.conciliar_reversion_pago(%s,6,%s,%s::jsonb)"
+                self.assertTrue(c.execute(rq,(pago,remoto,evidencia)).fetchone()[0])
+                self.assertFalse(c.execute(rq,(pago,remoto,evidencia)).fetchone()[0])
+            with psycopg.connect(DSN) as c:
+                self.assertEqual(c.execute("SELECT estado FROM public.pagos_tappad WHERE id=%s",(pago,)).fetchone()[0],estado)
+                self.assertEqual(c.execute("SELECT estado FROM public.acceso_comercial_tappad WHERE cliente_id=8").fetchone()[0],"suspendido")
+                self.assertEqual(c.execute("SELECT count(*) FROM tappad_internal.auditoria_estados_mercadopago WHERE suscripcion_id=6").fetchone()[0],1)
