@@ -25,13 +25,16 @@ if(config){
   el("empresa").onchange=()=>operar(cambiarEmpresa);
   el("buscar-giros").onsubmit=e=>{e.preventDefault();operar(async()=>{const servicio=giros;const rows=await servicio.buscar(el("consulta-giro").value);if(servicio!==giros)return;const list=el("resultados-giros");list.replaceChildren();for(const g of rows){const d=document.createElement("div");d.className="item";d.textContent=g.sistema+" · "+g.descripcion+" ";const b=document.createElement("button");b.type="button";b.textContent="Agregar";b.onclick=()=>operar(async()=>{if(servicio!==giros)return;await servicio.agregarCatalogo(g);await listarGiros()});d.append(b);list.append(d)}if(!rows.length)item(list,"Sin coincidencias. Puedes agregar un giro manual.")})};
   el("manual-giro").onsubmit=e=>{e.preventDefault();operar(async()=>{await giros.agregarManual(el("texto-giro").value);el("texto-giro").value="";await listarGiros()})};
+  el("signup").onsubmit=e=>{e.preventDefault();status("El registro público aún no está habilitado.")};
+  el("onboarding-form").onsubmit=e=>{e.preventDefault();operar(async()=>{const {error}=await db.rpc("tappad_registrar_cliente",{p_empresa:el("empresa-nueva").value,p_giros:el("giro-inicial").value});if(error)throw error;await refresh()})};
   async function load(user){
+   el("onboarding").hidden=true;
    el("giros").hidden=true;giros=null;el("empresa").replaceChildren();
    show("panel");el("who").textContent=user.email||"Cuenta autenticada";
    for(const id of ["companies","subscriptions","payments"])el(id).replaceChildren();
    const {data:links,error:linkError}=await db.from("usuarios_clientes_tappad").select("cliente_id,rol");
    if(linkError){status("No se pudieron consultar las empresas vinculadas.");return}
-   if(!links?.length){item(el("companies"),"Tu cuenta aún no está vinculada a una empresa. Contacta a TAPPAD.");return}
+   if(!links?.length){el("onboarding").hidden=false;item(el("companies"),"Completa los datos de tu empresa cuando se habilite el registro.");return}
    for(const link of links)item(el("companies"),"Empresa ID "+link.cliente_id+" · "+link.rol);
    for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent="Empresa "+link.cliente_id;el("empresa").append(o)}
    el("giros").hidden=false;await operar(cambiarEmpresa);
