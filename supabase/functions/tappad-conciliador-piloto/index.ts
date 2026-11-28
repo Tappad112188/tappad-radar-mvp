@@ -1,3 +1,4 @@
+import {consultarConReintentos} from "./reintentos.ts";
 // Escrituras piloto bloqueadas salvo habilitacion explicita del servidor.
 import postgres from "npm:postgres@3.4.7";
 const sid="dbc554730f1141a48cf73881a4e9eb96";
@@ -17,18 +18,7 @@ Deno.serve(async(req)=>{
  const seller=Deno.env.get("TAPPAD_MERCADOPAGO_SELLER_ID");
  if(!token||!seller)throw Error("config");
  const get=async(path:string)=>{
- for(let intento=0;intento<3;intento++){
- let r:Response;
- try{r=await fetch("https://api.mercadopago.com"+path,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(5000)});}
- catch(e){if(intento===2)throw e;await new Promise(resolve=>setTimeout(resolve,500*(intento+1)));continue;}
- if(r.ok)return await r.json();
- if(![429,500,502,503,504].includes(r.status)||intento===2)throw Error("provider");
- const retry=r.headers.get("Retry-After");
- const delay=retry?Number(retry)*1000:500*(intento+1);
- if(!Number.isFinite(delay)||delay>3000)throw Error("provider_retry_later");
- await new Promise(resolve=>setTimeout(resolve,Math.max(0,delay)));
- }
- throw Error("provider");
+ return await consultarConReintentos(path,token);
  };
  const u=await get("/users/me");
  if(String(u.id)!==seller||u.site_id!=="MLM"||(u.tags||[]).includes("test_user"))throw Error("seller");
