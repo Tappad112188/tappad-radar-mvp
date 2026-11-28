@@ -86,7 +86,7 @@ Deno.serve(async(req)=>{
  if(access&&access.estado!=="prueba"&&(String(access.suscripcion_id)!=="5"||access.estado!=="habilitado"))throw Error("acceso");
  const [pay]=await tx`select tappad_internal.registrar_pago_piloto(${c.id},${c.fecha}::timestamptz) as id`;
  const inicio=access?.estado==="prueba"?c.fecha:access?.vigente_hasta??c.fecha;
- const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"});
+ const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"};
  const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(4,5,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+interval '1 month',${tx.json(evidence)}::jsonb) as aplicada`;
  if(!a.aplicada)throw Error("activacion");
  return "aplicado";
