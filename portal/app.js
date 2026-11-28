@@ -76,10 +76,21 @@ if(config){
    el("giros").hidden=false;await operar(cambiarEmpresa);
    await disponibilidad();
    const ids=links.map(x=>x.cliente_id);
-   const {data:subs,error:subError}=await db.from("suscripciones_tappad").select("id,cliente_id,estado,inicio,fin_periodo,plan_id").in("cliente_id",ids);
+   const {data:subs,error:subError}=await db.from("suscripciones_tappad").select("id,cliente_id,estado,inicio,fin_periodo,plan_id,proveedor_cobro,renovacion_cancelada_en").in("cliente_id",ids);
    if(subError)status("No se pudieron consultar las suscripciones.");
    else if(!subs?.length)item(el("subscriptions"),"No hay suscripciones registradas.");
-   else for(const s of subs)item(el("subscriptions"),"Empresa "+s.cliente_id+" · Estado: "+s.estado+" · Vencimiento: "+(s.fin_periodo||"No definido"));
+   else for(const s of subs){
+    const d=document.createElement("div");d.className="item";d.textContent="Empresa "+s.cliente_id+" · Estado: "+s.estado+" · Vencimiento: "+(s.fin_periodo||"No definido");
+    if(s.renovacion_cancelada_en){item(d,"Renovación cancelada. El periodo pagado conserva su vigencia.");}
+    else if(s.proveedor_cobro==="mercadopago_produccion"&&["activa","pendiente","vencida"].includes(s.estado)){
+     const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Cancelar renovación";
+     b.disabled=config.CANCELACION_PUBLICA!==true;
+     b.onclick=async()=>{if(!confirm("¿Cancelar futuros cobros? Conservarás el periodo ya pagado, si corresponde."))return;b.disabled=true;
+      try{const {data,error}=await db.functions.invoke("tappad-cancelar-renovacion",{body:{suscripcion_id:s.id,confirm:"CANCELAR_RENOVACION"}});if(error||!data?.renovacion_cancelada)throw Error("cancel");await refresh();status("Renovación cancelada y confirmada por Mercado Pago.");}
+      catch{status("No se pudo confirmar la cancelación. Intenta nuevamente.");b.disabled=false;}
+     };d.append(b);
+    }el("subscriptions").append(d);
+   }
    if(subs?.length){
     const {data:pays,error:payError}=await db.from("pagos_tappad").select("suscripcion_id,monto_mxn,estado,fecha_pago").in("suscripcion_id",subs.map(x=>x.id));
     if(payError)status("No se pudo consultar el historial de pagos.");
