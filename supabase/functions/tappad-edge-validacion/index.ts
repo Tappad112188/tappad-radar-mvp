@@ -11,8 +11,11 @@ Deno.serve(async(req)=>{
  if(diff)return reply(403,{ok:false});
  const dsn=Deno.env.get("TAPPAD_POSTGRES_DSN");
  if(!dsn)return reply(503,{ok:false,estado:"dsn_ausente"});
- const sql=postgres(dsn,{ssl:"require",prepare:false,max:1,connect_timeout:10,idle_timeout:5});
+ let sql: ReturnType<typeof postgres> | undefined;
  try{
+ const u=new URL(dsn);
+ if(u.protocol!=="postgresql:"||u.hostname!=="aws-0-us-east-2.pooler.supabase.com"||u.username!=="tappad_login_edge.rgzjrziulhobgjfhwvfw")return reply(503,{ok:false,estado:"dsn_invalido"});
+ sql=postgres(dsn,{ssl:"require",prepare:false,max:1,connect_timeout:10,idle_timeout:5});
  const result=await sql.begin("read only",async(tx)=>{
  const [r]=await tx`select current_user as rol,session_user as login, (select not rolsuper and not rolbypassrls from pg_roles where rolname=current_user) as restringido`;
  if(r.rol!=="tappad_login_edge"||r.login!==r.rol||r.restringido!==true)throw Error("identidad");
@@ -23,5 +26,5 @@ Deno.serve(async(req)=>{
  return {ok:true,identidad:true,alcance_piloto:true,escritura_pagos:false};
  });
  return reply(200,result);
- }catch{return reply(502,{ok:false,estado:"validacion_fallida"});}finally{await sql.end({timeout:2});}
+ }catch{return reply(502,{ok:false,estado:"validacion_fallida"});}finally{if(sql)await sql.end({timeout:2}).catch(()=>{});}
 });
