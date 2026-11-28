@@ -1,0 +1,20 @@
+name: Pruebas reintentos Edge
+on:
+  workflow_dispatch:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths:
+      - 'supabase/functions/tappad-conciliador-piloto/**'
+      - '.github/workflows/pruebas-reintentos-edge.yml'
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.2.12
+      - run: deno test supabase/functions/tappad-conciliador-piloto/reintentos_test.ts
