@@ -1,0 +1,18 @@
+import {test,expect} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+test('portal: registro, login, giros, planes, cancelacion, logout y movil (API simulada)',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('https://esm.sh/**',r=>r.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:`export function createClient(){let user=null;let linked=false;let cancelled=false;let giros=[{id:1,descripcion:'limpieza',origen:'MANUAL'}];const ok=data=>({data,error:null});return {auth:{getUser:async()=>ok({user}),onAuthStateChange:()=>{},signUp:async()=>ok({session:null}),signInWithPassword:async()=>{user={email:'ci@example.invalid'};return ok({user})},signOut:async()=>{user=null;return ok(null)},resetPasswordForEmail:async()=>ok(null)},rpc:async()=>{linked=true;return ok(1)},functions:{invoke:async(name,o)=>{if(name.includes('cancelar')){cancelled=true;return ok({renovacion_cancelada:true})}return ok({ok:true,planes_habilitados:[1,3]})}},from(table){let mode='select',value;const q={select(){return q},eq(){return q},in(){return q},order(){return q},limit(){return q},ilike(){return q},insert(v){mode='insert';value=v;return q},update(v){mode='update';return q},single(){return q},then(resolve){let data=[];if(table==='usuarios_clientes_tappad')data=linked?[{cliente_id:1,rol:'administrador'}]:[];if(table==='clientes_giros_preferencias_tappad'){if(mode==='insert')giros.push({id:2,descripcion:value.descripcion,origen:'MANUAL'});if(mode==='update')giros=[];data=giros}if(table==='suscripciones_tappad')data=[{id:1,cliente_id:1,estado:'activa',fin_periodo:'2027-11-28',proveedor_cobro:'mercadopago_produccion',renovacion_cancelada_en:cancelled?'2026-11-28':null}];return Promise.resolve(ok(data)).then(resolve)}};return q}}}`}));
+ await page.route('**/portal/config.js',r=>r.fulfill({contentType:'application/javascript',body:'export const SUPABASE_URL="https://mock.invalid",SUPABASE_PUBLISHABLE_KEY="mock",REGISTRO_PUBLICO=true,CANCELACION_PUBLICA=true;'}));
+ await page.goto('http://127.0.0.1:8765/portal/');
+ await page.getByText('Crear cuenta',{exact:true}).click();
+ await page.locator('#signup-email').fill('ci@example.invalid');await page.locator('#signup-password').fill('Prueba12345678');await page.locator('#signup-button').click();await expect(page.locator('#status')).toContainText('confirmar');
+ await page.locator('#email').fill('ci@example.invalid');await page.locator('#password').fill('Prueba12345678');await page.locator('#login button').click();
+ await page.locator('#empresa-nueva').fill('CI');await page.locator('#giro-inicial').fill('limpieza');await page.locator('#onboarding-form button').click();
+ await expect(page.locator('#lista-giros')).toContainText('limpieza');
+ await page.locator('#texto-giro').fill('mobiliario');await page.locator('#manual-giro button').click();await expect(page.locator('#lista-giros')).toContainText('mobiliario');
+ await expect(page.locator('[data-plan="1"]')).toBeEnabled();await expect(page.locator('[data-plan="3"]')).toBeEnabled();
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Cancelar renovación'}).click();await expect(page.locator('#subscriptions')).toContainText('Renovación cancelada');
+ await page.setViewportSize({width:375,height:812});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await page.locator('#logout').click();await expect(page.locator('#auth')).toBeVisible();await expect(page.locator('#panel')).toBeHidden();expect(errors).toEqual([]);
+});
