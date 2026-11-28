@@ -1,6 +1,8 @@
+import {condicionesPlan} from "./planes.ts";
 import {consultarConReintentos} from "./reintentos.ts";
 // Escrituras piloto bloqueadas salvo habilitacion explicita del servidor.
 import postgres from "npm:postgres@3.4.7";
+const plan=condicionesPlan(1,"mensual",449); // Alcance autorizado: solo piloto mensual.
 const sid="dbc554730f1141a48cf73881a4e9eb96";
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async(req)=>{
@@ -28,7 +30,7 @@ Deno.serve(async(req)=>{
  const renovable=p.status==="authorized";
  if(!renovable&&!["cancelled","paused"].includes(p.status))throw Error("estado_suscripcion");
  const t=p.auto_recurring;
- if(!t||t.currency_id!=="MXN"||Number(t.transaction_amount)!==449||t.frequency!==1||t.frequency_type!=="months")throw Error("terms");
+ if(!t||t.currency_id!=="MXN"||Number(t.transaction_amount)!==plan.monto||t.frequency!==plan.frecuencia||t.frequency_type!=="months")throw Error("terms");
  const rows=await get("/authorized_payments/search?preapproval_id="+sid+"&limit=100&offset=0");
  if(!Array.isArray(rows.results)||rows.results.length>=100||!Number.isInteger(rows.paging?.total)||rows.paging.total!==rows.results.length)throw Error("pagination");
  const ids=new Set<string>();
@@ -42,7 +44,7 @@ Deno.serve(async(req)=>{
  if(String(pay.id)!==id||String(pay.collector_id)!==seller||pay.live_mode!==true|| (pay.preapproval_id && String(pay.preapproval_id)!==sid))throw Error("payment");
  if(pay.status!=="approved"){revisiones.push({id,estado:String(pay.status)});continue;}
  if(Number(pay.transaction_amount_refunded??0)!==0){revisiones.push({id,estado:"reembolso_parcial_o_total"});continue;}
- if(pay.currency_id!=="MXN"||Number(pay.transaction_amount)!==449||!Number.isFinite(Date.parse(pay.date_approved))||Date.parse(pay.date_approved)>Date.now())throw Error("payment_terms");
+ if(pay.currency_id!=="MXN"||Number(pay.transaction_amount)!==plan.monto||!Number.isFinite(Date.parse(pay.date_approved))||Date.parse(pay.date_approved)>Date.now())throw Error("payment_terms");
  if(!ids.has(id))candidatos.push({id,fecha:new Date(pay.date_approved).toISOString()});
  ids.add(id);
  }
@@ -87,7 +89,7 @@ Deno.serve(async(req)=>{
  const [pay]=await tx`select tappad_internal.registrar_pago_piloto(${c.id},${c.fecha}::timestamptz) as id`;
  const inicio=access?.estado==="prueba"?c.fecha:access?.vigente_hasta??c.fecha;
  const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"};
- const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(4,5,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+interval '1 month',${tx.json(evidence)}::jsonb) as aplicada`;
+ const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(4,5,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+${plan.intervalo}::interval,${tx.json(evidence)}::jsonb) as aplicada`;
  if(!a.aplicada)throw Error("activacion");
  return "aplicado";
  });
