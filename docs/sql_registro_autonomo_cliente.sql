@@ -10,7 +10,7 @@ begin
  select cliente_id into cid from public.usuarios_clientes_tappad where usuario_id=u;
  if found then return cid; end if;
  if exists(select 1 from public.clientes where lower(btrim(correo))=correo_verificado) then raise exception 'registro_no_disponible'; end if;
- insert into public.clientes(empresa,correo,palabras_clave,activo) values(btrim(p_empresa),correo_verificado,btrim(p_giros),false) returning id into cid;
+ insert into public.clientes(empresa,correo,palabras_clave,activo) values(btrim(p_empresa),correo_verificado,btrim(p_giros),true) returning id into cid;
  insert into public.usuarios_clientes_tappad(usuario_id,cliente_id,rol) values(u,cid,'administrador');
  insert into public.clientes_giros_preferencias_tappad(cliente_id,origen,descripcion) values(cid,'MANUAL',btrim(p_giros));
  return cid;
