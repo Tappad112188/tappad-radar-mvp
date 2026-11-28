@@ -12,6 +12,26 @@ if(config){
  else {
   const db=createClient(url,key);
   let giros=null;
+  const botones=[...document.querySelectorAll("[data-plan]")];
+  const bloquear=()=>botones.forEach(b=>b.disabled=true);
+  async function disponibilidad(){
+   bloquear();
+   const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
+   if(error||!data?.ok)return;
+   for(const b of botones)b.disabled=!(data.planes_habilitados?.includes(Number(b.dataset.plan))||(Number(b.dataset.plan)===1&&data.pilot_checkout_enabled));
+  }
+  for(const b of botones)b.onclick=async()=>{
+   const plan=Number(b.dataset.plan);
+   if(![1,3].includes(plan)||!confirm(plan===1?"Continuar a Mercado Pago: $449 MXN cada mes.":"Continuar a Mercado Pago: $4,490 MXN cada año."))return;
+   bloquear();
+   try{
+    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO"}});
+    if(error||!data?.ok)throw Error("checkout");
+    const link=new URL(data.checkout_url);
+    if(link.protocol!=="https:"||!["www.mercadopago.com.mx","mercadopago.com.mx"].includes(link.hostname)||link.username||link.password||link.port||link.pathname!=="/subscriptions/checkout")throw Error("url");
+    location.assign(link.href);
+   }catch{status("No fue posible iniciar la contratación. Intenta nuevamente.");await disponibilidad();}
+  };
   async function listarGiros(){
    const list=el("lista-giros");list.replaceChildren();
    for(const g of await giros.seleccionados()){
@@ -43,6 +63,7 @@ if(config){
   };
   el("onboarding-form").onsubmit=e=>{e.preventDefault();operar(async()=>{const {error}=await db.rpc("tappad_registrar_cliente",{p_empresa:el("empresa-nueva").value,p_giros:el("giro-inicial").value});if(error)throw error;await refresh()})};
   async function load(user){
+   bloquear();
    el("onboarding").hidden=true;
    el("giros").hidden=true;giros=null;el("empresa").replaceChildren();
    show("panel");el("who").textContent=user.email||"Cuenta autenticada";
@@ -53,6 +74,7 @@ if(config){
    for(const link of links)item(el("companies"),"Empresa ID "+link.cliente_id+" · "+link.rol);
    for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent="Empresa "+link.cliente_id;el("empresa").append(o)}
    el("giros").hidden=false;await operar(cambiarEmpresa);
+   await disponibilidad();
    const ids=links.map(x=>x.cliente_id);
    const {data:subs,error:subError}=await db.from("suscripciones_tappad").select("id,cliente_id,estado,inicio,fin_periodo,plan_id").in("cliente_id",ids);
    if(subError)status("No se pudieron consultar las suscripciones.");
@@ -71,7 +93,7 @@ if(config){
   el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status("No fue posible establecer la contraseña.");return}history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
   async function refresh(){const {data:{user},error}=await db.auth.getUser();if(error||!user){show("auth");return}if(recovery()){show("reset");return}await load(user)}
   el("login").addEventListener("submit",async e=>{e.preventDefault();status("");const email=el("email").value.trim(),password=el("password").value;const {error}=await db.auth.signInWithPassword({email,password});el("password").value="";if(error){status("No se pudo iniciar sesión. Revisa tus credenciales.");return}await refresh()});
-  el("logout").addEventListener("click",async()=>{await db.auth.signOut();giros=null;el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
+  el("logout").addEventListener("click",async()=>{await db.auth.signOut();bloquear();giros=null;el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
   await refresh();
  }
 }
