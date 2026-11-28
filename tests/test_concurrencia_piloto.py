@@ -219,3 +219,13 @@ class ConcurrenciaPiloto(unittest.TestCase):
                 self.assertEqual(c.execute("SELECT estado FROM public.pagos_tappad WHERE id=%s",(pago,)).fetchone()[0],estado)
                 self.assertEqual(c.execute("SELECT estado FROM public.acceso_comercial_tappad WHERE cliente_id=8").fetchone()[0],"suspendido")
                 self.assertEqual(c.execute("SELECT count(*) FROM tappad_internal.auditoria_estados_mercadopago WHERE suscripcion_id=6").fetchone()[0],1)
+
+        with psycopg.connect(DSN) as c:
+            c.execute((ROOT/"sql_vencimiento_general.sql").read_text())
+            c.execute("INSERT INTO public.suscripciones_tappad VALUES(8,10,1,'mercadopago_produccion','monthly-exp','activa',now()-interval '1 day',null),(9,11,3,'mercadopago_produccion','annual-exp','activa',now()-interval '1 day',null),(10,12,3,'mercadopago_prueba','test-exp','activa',now()-interval '1 day',null),(11,13,3,'mercadopago_produccion','future-exp','activa',now()+interval '1 day',null)")
+            c.execute("SET SESSION AUTHORIZATION tappad_login_edge")
+            c.execute("SET LOCAL ROLE tappad_reversion_privada")
+            self.assertEqual(c.execute("SELECT tappad_internal.vencer_comerciales()").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT tappad_internal.vencer_comerciales()").fetchone()[0],0)
+        with psycopg.connect(DSN) as c:
+            self.assertEqual(c.execute("SELECT estado FROM public.suscripciones_tappad WHERE id BETWEEN 8 AND 11 ORDER BY id").fetchall(),[("vencida",),("vencida",),("activa",),("activa",)])
