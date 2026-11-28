@@ -63,8 +63,8 @@ Deno.serve(async(req)=>{
  if(identity.login!=="tappad_login_edge"||identity.rol!=="tappad_reversion_privada")throw Error("identity");
  const [pay]=await tx`select id from public.pagos_tappad where suscripcion_id=5 and proveedor_cobro='mercadopago_produccion' and referencia_externa=${r.id}`;
  if(!pay)return "sin_registro";
- const evidence=JSON.stringify({origen:"consulta_directa_mercadopago",seller_id:seller,payment_id:r.id,preapproval_id:sid});
- const [rev]=await tx`select tappad_internal.conciliar_reversion_pago(${pay.id}::bigint,5,${r.estado},${evidence}::jsonb) as aplicada`;
+ const evidence={origen:"consulta_directa_mercadopago",seller_id:seller,payment_id:r.id,preapproval_id:sid};
+ const [rev]=await tx`select tappad_internal.conciliar_reversion_pago(${pay.id}::bigint,5,${r.estado},${tx.json(evidence)}::jsonb) as aplicada`;
  return rev.aplicada?"revertido":"existente";
  });
  if(result==="revertido")revertidos++;else if(result==="sin_registro")revisionPendiente++;
@@ -86,8 +86,8 @@ Deno.serve(async(req)=>{
  if(access&&access.estado!=="prueba"&&(String(access.suscripcion_id)!=="5"||access.estado!=="habilitado"))throw Error("acceso");
  const [pay]=await tx`select tappad_internal.registrar_pago_piloto(${c.id},${c.fecha}::timestamptz) as id`;
  const inicio=access?.estado==="prueba"?c.fecha:access?.vigente_hasta??c.fecha;
- const evidence=JSON.stringify({verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"});
- const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(4,5,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+interval '1 month',${evidence}::jsonb) as aplicada`;
+ const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"});
+ const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(4,5,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+interval '1 month',${tx.json(evidence)}::jsonb) as aplicada`;
  if(!a.aplicada)throw Error("activacion");
  return "aplicado";
  });
