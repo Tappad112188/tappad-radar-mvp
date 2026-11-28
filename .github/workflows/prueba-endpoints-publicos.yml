@@ -1,0 +1,21 @@
+name: Seguridad HTTP portal
+on:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths: ['.github/workflows/prueba-endpoints-publicos.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verificar rechazo sin autenticacion
+        run: |
+          set -eu
+          for endpoint in tappad-checkout-productivo tappad-cancelar-renovacion; do
+            code=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' --request POST --header 'Content-Type: application/json' --data '{}' "https://rgzjrziulhobgjfhwvfw.supabase.co/functions/v1/$endpoint")
+            echo "$endpoint sin autenticacion: HTTP $code"
+            test "$code" = 401 || test "$code" = 403
+          done
