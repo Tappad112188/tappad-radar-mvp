@@ -118,3 +118,40 @@ class ConcurrenciaPiloto(unittest.TestCase):
                         self.assertEqual(c.execute("SELECT count(*) FROM public.acceso_comercial_tappad WHERE estado='habilitado'").fetchone()[0],0)
                         self.assertFalse(elegible())
                         self.assertEqual(c.execute("SELECT count(*) FROM public.activaciones_comerciales_tappad").fetchone()[0],int(primero=="activacion"))
+
+        # Ciclo anual y vencimiento en PostgreSQL efimero, nunca en produccion.
+        with psycopg.connect(DSN) as c:
+            c.execute("DELETE FROM tappad_internal.auditoria_estados_mercadopago")
+            c.execute("DELETE FROM public.activaciones_comerciales_tappad")
+            c.execute("DELETE FROM public.acceso_comercial_tappad")
+            c.execute("DELETE FROM public.pagos_tappad")
+            c.execute("INSERT INTO public.planes_tappad VALUES(3,true,'anual',4490)")
+            c.execute("UPDATE public.suscripciones_tappad SET plan_id=3,estado='pendiente',fin_periodo=NULL WHERE id=5")
+            c.execute((ROOT/"sql_renovacion_desde_vencida.sql").read_text())
+            c.execute("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='tappad_login_edge') THEN CREATE ROLE tappad_login_edge NOLOGIN; END IF; END $$")
+            c.execute("GRANT tappad_reversion_privada TO tappad_login_edge")
+            c.execute((ROOT/"sql_vencimiento_piloto.sql").read_text())
+            inicio,fin=c.execute("SELECT now()-interval '1 minute',now()-interval '1 minute'+interval '1 year'").fetchone()
+            pago=c.execute("INSERT INTO public.pagos_tappad(suscripcion_id,proveedor_cobro,referencia_externa,estado,monto_mxn,fecha_pago) VALUES(5,'mercadopago_produccion','987654321','pagado',4490,%s) RETURNING id",(inicio,)).fetchone()[0]
+            evidencia=json.dumps(dict(verificacion_remota="confirmada",entorno="produccion",seller_id="11",payment_id="987654321",preapproval_id="dbc554730f1141a48cf73881a4e9eb96"))
+            c.execute("SET LOCAL ROLE tappad_activador_privado")
+            self.assertTrue(c.execute("SELECT tappad_internal.tappad_aplicar_activacion_comercial(4,5,%s,%s,%s,%s::jsonb)",(pago,inicio,fin,evidencia)).fetchone()[0])
+            c.execute("RESET ROLE")
+            self.assertEqual(c.execute("SELECT fin_periodo FROM public.suscripciones_tappad WHERE id=5").fetchone()[0],fin)
+            c.execute("UPDATE public.suscripciones_tappad SET fin_periodo=now()-interval '1 day' WHERE id=5")
+            c.execute("UPDATE public.acceso_comercial_tappad SET habilitado_desde=now()-interval '1 year',vigente_hasta=now()-interval '1 day' WHERE cliente_id=4")
+        with psycopg.connect(DSN) as c:
+            c.execute("SET SESSION AUTHORIZATION tappad_login_edge")
+            c.execute("SET LOCAL ROLE tappad_reversion_privada")
+            self.assertTrue(c.execute("SELECT tappad_internal.vencer_piloto()").fetchone()[0])
+            self.assertFalse(c.execute("SELECT tappad_internal.vencer_piloto()").fetchone()[0])
+        with psycopg.connect(DSN) as c:
+            self.assertEqual(c.execute("SELECT estado FROM public.suscripciones_tappad WHERE id=5").fetchone()[0],"vencida")
+            inicio,fin=c.execute("SELECT vigente_hasta,vigente_hasta+interval '1 year' FROM public.acceso_comercial_tappad WHERE cliente_id=4").fetchone()
+            pago=c.execute("INSERT INTO public.pagos_tappad(suscripcion_id,proveedor_cobro,referencia_externa,estado,monto_mxn,fecha_pago) VALUES(5,'mercadopago_produccion','987654322','pagado',4490,now()) RETURNING id").fetchone()[0]
+            evidencia=json.dumps(dict(verificacion_remota="confirmada",entorno="produccion",seller_id="11",payment_id="987654322",preapproval_id="dbc554730f1141a48cf73881a4e9eb96"))
+            c.execute("SET LOCAL ROLE tappad_activador_privado")
+            self.assertTrue(c.execute("SELECT tappad_internal.tappad_aplicar_activacion_comercial(4,5,%s,%s,%s,%s::jsonb)",(pago,inicio,fin,evidencia)).fetchone()[0])
+            self.assertFalse(c.execute("SELECT tappad_internal.tappad_aplicar_activacion_comercial(4,5,%s,%s,%s,%s::jsonb)",(pago,inicio,fin,evidencia)).fetchone()[0])
+            c.execute("RESET ROLE")
+            self.assertEqual(c.execute("SELECT estado,fin_periodo FROM public.suscripciones_tappad WHERE id=5").fetchone(),("activa",fin))
