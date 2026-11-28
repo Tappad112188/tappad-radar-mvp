@@ -43,9 +43,9 @@ Deno.serve(async(req)=>{
  const [end]=await tx`select (select count(*) from public.pagos_tappad)::int as pagos,(select count(*) from public.activaciones_comerciales_tappad)::int as activaciones,(select estado from public.acceso_comercial_tappad where cliente_id=4) as acceso`;
  if(end.pagos!==1||end.activaciones!==1||end.acceso!=="habilitado")throw Error("resultado");
  await tx`set local role tappad_reversion_privada`;
- const evidence=JSON.stringify({origen:"consulta_directa_mercadopago",seller_id:"SIMULACION_ROLLBACK",payment_id:"99999999999999999999999999999999",preapproval_id:"dbc554730f1141a48cf73881a4e9eb96"});
- const [rev]=await tx`select tappad_internal.conciliar_reversion_pago(${r1.id}::bigint,5,'refunded',${evidence}::jsonb) as aplicada`;
- const [dup]=await tx`select tappad_internal.conciliar_reversion_pago(${r1.id}::bigint,5,'refunded',${evidence}::jsonb) as aplicada`;
+ const evidence={origen:"consulta_directa_mercadopago",seller_id:"SIMULACION_ROLLBACK",payment_id:"99999999999999999999999999999999",preapproval_id:"dbc554730f1141a48cf73881a4e9eb96"};
+ const [rev]=await tx`select tappad_internal.conciliar_reversion_pago(${r1.id}::bigint,5,'refunded',${tx.json(evidence)}::jsonb) as aplicada`;
+ const [dup]=await tx`select tappad_internal.conciliar_reversion_pago(${r1.id}::bigint,5,'refunded',${tx.json(evidence)}::jsonb) as aplicada`;
  const [state]=await tx`select (select estado from public.pagos_tappad where id=${r1.id}) as pago,(select estado from public.acceso_comercial_tappad where cliente_id=4) as acceso`;
  if(!rev.aplicada||dup.aplicada||state.pago!=="reembolsado"||state.acceso!=="suspendido")throw Error("reversion");
  verified=true;throw Error("ROLLBACK_OBLIGATORIO");
