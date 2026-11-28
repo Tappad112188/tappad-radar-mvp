@@ -24,7 +24,9 @@ Deno.serve(async(req)=>{
  if(String(u.id)!==seller||u.site_id!=="MLM"||(u.tags||[]).includes("test_user"))throw Error("seller");
  const p=await get("/preapproval/"+sid);
  if(String(p.id)!==sid||String(p.collector_id)!==seller||String(p.external_reference)!=="430f8e15-4325-44b6-8e97-f77b121c9127")throw Error("identity");
- if(p.status!=="authorized")return reply(200,{ok:true,modo:"solo_lectura",estado:p.status==="pending"?"esperando_autorizacion":"revision_suscripcion_no_renovable"});
+ if(p.status==="pending")return reply(200,{ok:true,modo:"solo_lectura",estado:"esperando_autorizacion"});
+ const renovable=p.status==="authorized";
+ if(!renovable&&!["cancelled","paused"].includes(p.status))throw Error("estado_suscripcion");
  const t=p.auto_recurring;
  if(!t||t.currency_id!=="MXN"||Number(t.transaction_amount)!==449||t.frequency!==1||t.frequency_type!=="months")throw Error("terms");
  const rows=await get("/authorized_payments/search?preapproval_id="+sid+"&limit=100&offset=0");
@@ -33,7 +35,7 @@ Deno.serve(async(req)=>{
  const candidatos:{id:string,fecha:string}[]=[];
  const revisiones:{id:string,estado:string}[]=[];
  for(const row of rows.results){
- if(!["processed","approved"].includes(row.status))continue;
+ if(!row.payment?.id)continue;
  const id=String(row.payment?.id||"");
  if(!/^\d+$/.test(id)||String(row.preapproval_id)!==sid)throw Error("link");
  const pay=await get("/v1/payments/"+id);
@@ -44,15 +46,30 @@ Deno.serve(async(req)=>{
  if(!ids.has(id))candidatos.push({id,fecha:new Date(pay.date_approved).toISOString()});
  ids.add(id);
  }
- if(Deno.env.get("TAPPAD_EDGE_ESCRITURA_PILOTO")!=="SI"||revisiones.length)return reply(200,{ok:true,modo:"solo_lectura",estado:revisiones.length?"revision_comercial":"consulta_completada",pagos_verificados:ids.size,revisiones:revisiones.length});
+ if(Deno.env.get("TAPPAD_EDGE_ESCRITURA_PILOTO")!=="SI")return reply(200,{ok:true,modo:"solo_lectura",estado:revisiones.length?"revision_comercial":"consulta_completada",pagos_verificados:ids.size,revisiones:revisiones.length});
  const dsn=Deno.env.get("TAPPAD_POSTGRES_DSN");
  if(!dsn)throw Error("dsn");
  const url=new URL(dsn);
  if(url.hostname!=="aws-0-us-east-2.pooler.supabase.com"||url.username!=="tappad_login_edge.rgzjrziulhobgjfhwvfw"||url.protocol!=="postgresql:")throw Error("dsn");
  const sql=postgres(dsn,{ssl:"require",prepare:false,max:1,connect_timeout:10,idle_timeout:5});
- let aplicados=0,existentes=0,pendientes=0;
+ let aplicados=0,existentes=0,pendientes=0,revertidos=0,revisionPendiente=0;
  try{
- for(const c of candidatos.sort((a,b)=>a.fecha.localeCompare(b.fecha))){
+ for(const r of revisiones){
+ if(!["refunded","charged_back"].includes(r.estado)){revisionPendiente++;continue;}
+ const result=await sql.begin(async tx=>{
+ await tx`set local role tappad_reversion_privada`;
+ await tx`set local lock_timeout='5s'`;
+ const [identity]=await tx`select session_user as login,current_user as rol`;
+ if(identity.login!=="tappad_login_edge"||identity.rol!=="tappad_reversion_privada")throw Error("identity");
+ const [pay]=await tx`select id from public.pagos_tappad where suscripcion_id=5 and proveedor_cobro='mercadopago_produccion' and referencia_externa=${r.id}`;
+ if(!pay)return "sin_registro";
+ const evidence=JSON.stringify({origen:"consulta_directa_mercadopago",seller_id:seller,payment_id:r.id,preapproval_id:sid});
+ const [rev]=await tx`select tappad_internal.conciliar_reversion_pago(${pay.id}::bigint,5,${r.estado},${evidence}::jsonb) as aplicada`;
+ return rev.aplicada?"revertido":"existente";
+ });
+ if(result==="revertido")revertidos++;else if(result==="sin_registro")revisionPendiente++;
+ }
+ if(renovable&&!revisiones.length)for(const c of candidatos.sort((a,b)=>a.fecha.localeCompare(b.fecha))){
  const result=await sql.begin(async tx=>{
  await tx`set local role tappad_activador_privado`;
  await tx`set local lock_timeout='5s'`;
@@ -77,6 +94,6 @@ Deno.serve(async(req)=>{
  if(result==="aplicado")aplicados++;else if(result==="existente")existentes++;else pendientes++;
  }
  }finally{await sql.end({timeout:2});}
- return reply(200,{ok:true,modo:"piloto",aplicados,existentes,pendientes});
+ return reply(200,{ok:true,modo:"piloto",aplicados,existentes,pendientes,revertidos,revisionPendiente,renovable});
  }catch{return reply(502,{ok:false,estado:"verificacion_detenida"});}
 });
