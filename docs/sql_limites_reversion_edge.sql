@@ -4,5 +4,6 @@ create policy tappad_edge_limite_reversion on public.suscripciones_tappad as res
 create policy tappad_edge_limite_reversion on public.pagos_tappad as restrictive for all to tappad_reversion_privada using (session_user <> 'tappad_login_edge' or (suscripcion_id=5 and proveedor_cobro='mercadopago_produccion')) with check (session_user <> 'tappad_login_edge' or (suscripcion_id=5 and proveedor_cobro='mercadopago_produccion'));
 create policy tappad_edge_limite_reversion on public.acceso_comercial_tappad as restrictive for all to tappad_reversion_privada using (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5)) with check (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5));
 create policy tappad_edge_limite_reversion on public.activaciones_comerciales_tappad as restrictive for all to tappad_reversion_privada using (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5)) with check (session_user <> 'tappad_login_edge' or (cliente_id=4 and suscripcion_id=5));
--- No conceder membresia hasta verificar ACL y RLS de auditoria.
+create policy tappad_edge_limite_auditoria on tappad_internal.auditoria_estados_mercadopago as restrictive for insert to tappad_reversion_privada with check (session_user <> 'tappad_login_edge' or suscripcion_id=5);
+grant tappad_reversion_privada to tappad_login_edge with inherit false, set true, admin false;
 commit;
