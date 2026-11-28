@@ -105,11 +105,7 @@ Deno.serve(async(req)=>{
  });
  if(result==="aplicado")aplicados++;else if(result==="existente")existentes++;else pendientes++;
  }
- await sql.begin(async tx=>{
- await tx`set local role tappad_reversion_privada`;
- await tx`set local lock_timeout='5s'`;
- if(String(subId)==='5')await tx`select tappad_internal.vencer_piloto()`;
- });
+
  }finally{}
  return {ok:true,aplicados,existentes,pendientes,revertidos,revisionPendiente,renovable};
  };
