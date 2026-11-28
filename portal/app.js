@@ -11,13 +11,14 @@ if(config){
  if(!url?.startsWith("https://")||!key||key.includes("REEMPLAZAR")){show("setup");status("Configuración pública incompleta.");}
  else {
   const db=createClient(url,key);
-  let giros=null;
+  let giros=null, generacion=0;
+  let recuperando=new URLSearchParams(location.hash.slice(1)).get("type")==="recovery";
   const botones=[...document.querySelectorAll("[data-plan]")];
   const bloquear=()=>botones.forEach(b=>b.disabled=true);
   async function disponibilidad(){
-   bloquear();
+   bloquear();const g=generacion;
    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
-   if(error||!data?.ok)return;
+   if(g!==generacion||error||!data?.ok)return;
    for(const b of botones)b.disabled=!(data.planes_habilitados?.includes(Number(b.dataset.plan))||(Number(b.dataset.plan)===1&&data.pilot_checkout_enabled));
   }
   for(const b of botones)b.onclick=async()=>{
@@ -33,11 +34,13 @@ if(config){
    }catch{status("No fue posible iniciar la contratación. Intenta nuevamente.");await disponibilidad();}
   };
   async function listarGiros(){
+   const servicio=giros;if(!servicio)return;
+   const rows=await servicio.seleccionados();if(servicio!==giros)return;
    const list=el("lista-giros");list.replaceChildren();
-   for(const g of await giros.seleccionados()){
+   for(const g of rows){
     const d=document.createElement("div");d.className="item";d.textContent=g.descripcion+" · "+g.origen+" ";
     const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Quitar";
-    b.onclick=()=>operar(async()=>{await giros.quitar(g.id);await listarGiros()});d.append(b);list.append(d);
+    b.onclick=()=>operar(async()=>{if(servicio!==giros)return;await servicio.quitar(g.id);await listarGiros()});d.append(b);list.append(d);
    }
   }
   async function operar(fn){try{await fn();status("")}catch{status("No se pudo completar la operación. Intenta nuevamente.")}}
@@ -63,20 +66,24 @@ if(config){
   };
   el("onboarding-form").onsubmit=e=>{e.preventDefault();operar(async()=>{const {error}=await db.rpc("tappad_registrar_cliente",{p_empresa:el("empresa-nueva").value,p_giros:el("giro-inicial").value});if(error)throw error;await refresh()})};
   async function load(user){
+   const g=++generacion;
    bloquear();
    el("onboarding").hidden=true;
    el("giros").hidden=true;giros=null;el("empresa").replaceChildren();
    show("panel");el("who").textContent=user.email||"Cuenta autenticada";
    for(const id of ["companies","subscriptions","payments"])el(id).replaceChildren();
    const {data:links,error:linkError}=await db.from("usuarios_clientes_tappad").select("cliente_id,rol");
+   if(g!==generacion)return;
    if(linkError){status("No se pudieron consultar las empresas vinculadas.");return}
    if(!links?.length){el("onboarding").hidden=false;item(el("companies"),"Completa los datos de tu empresa cuando se habilite el registro.");return}
    for(const link of links)item(el("companies"),"Empresa ID "+link.cliente_id+" · "+link.rol);
    for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent="Empresa "+link.cliente_id;el("empresa").append(o)}
    el("giros").hidden=false;await operar(cambiarEmpresa);
-   await disponibilidad();
+   if(g!==generacion)return;
+   await disponibilidad();if(g!==generacion)return;
    const ids=links.map(x=>x.cliente_id);
    const {data:subs,error:subError}=await db.from("suscripciones_tappad").select("id,cliente_id,estado,inicio,fin_periodo,plan_id,proveedor_cobro,renovacion_cancelada_en").in("cliente_id",ids);
+   if(g!==generacion)return;
    if(subError)status("No se pudieron consultar las suscripciones.");
    else if(!subs?.length)item(el("subscriptions"),"No hay suscripciones registradas.");
    else for(const s of subs){
@@ -85,7 +92,7 @@ if(config){
     else if(s.proveedor_cobro==="mercadopago_produccion"&&["activa","pendiente","vencida"].includes(s.estado)){
      const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Cancelar renovación";
      b.disabled=config.CANCELACION_PUBLICA!==true;
-     b.onclick=async()=>{if(!confirm("¿Cancelar futuros cobros? Conservarás el periodo ya pagado, si corresponde."))return;b.disabled=true;
+     b.onclick=async()=>{if(!confirm("¿Cancelar futuros cobros? Conservarás el periodo pagado. No habrá reembolso por cancelación voluntaria, salvo obligación legal."))return;b.disabled=true;
       try{const {data,error}=await db.functions.invoke("tappad-cancelar-renovacion",{body:{suscripcion_id:s.id,confirm:"CANCELAR_RENOVACION"}});if(error||!data?.renovacion_cancelada)throw Error("cancel");await refresh();status("Renovación cancelada y confirmada por Mercado Pago.");}
       catch{status("No se pudo confirmar la cancelación. Intenta nuevamente.");b.disabled=false;}
      };d.append(b);
@@ -93,18 +100,19 @@ if(config){
    }
    if(subs?.length){
     const {data:pays,error:payError}=await db.from("pagos_tappad").select("suscripcion_id,monto_mxn,estado,fecha_pago").in("suscripcion_id",subs.map(x=>x.id));
+    if(g!==generacion)return;
     if(payError)status("No se pudo consultar el historial de pagos.");
     else if(!pays?.length)item(el("payments"),"No hay pagos registrados.");
     else for(const p of pays)item(el("payments"),"$"+Number(p.monto_mxn).toFixed(2)+" MXN · "+p.estado+" · "+(p.fecha_pago||"Sin fecha"));
    }else item(el("payments"),"No hay pagos registrados.");
   }
   const recovery=()=>new URLSearchParams(location.hash.slice(1)).get("type")==="recovery";
-  db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY")show("reset")});
+  db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY"){recuperando=true;show("reset")}});
   el("forgot").addEventListener("click",async()=>{const email=el("email").value.trim();if(!email){status("Escribe tu correo electrónico para solicitar el restablecimiento.");return}const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});status(error?"No fue posible solicitar el correo de restablecimiento.":"Si la cuenta existe, recibirás instrucciones por correo.")});
-  el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status("No fue posible establecer la contraseña.");return}history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
-  async function refresh(){const {data:{user},error}=await db.auth.getUser();if(error||!user){show("auth");return}if(recovery()){show("reset");return}await load(user)}
+  el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status("No fue posible establecer la contraseña.");return}recuperando=false;history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
+  async function refresh(){const {data:{user},error}=await db.auth.getUser();if(error||!user){show("auth");return}if(recuperando||recovery()){show("reset");return}await load(user)}
   el("login").addEventListener("submit",async e=>{e.preventDefault();status("");const email=el("email").value.trim(),password=el("password").value;const {error}=await db.auth.signInWithPassword({email,password});el("password").value="";if(error){status("No se pudo iniciar sesión. Revisa tus credenciales.");return}await refresh()});
-  el("logout").addEventListener("click",async()=>{await db.auth.signOut();bloquear();giros=null;el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
+  el("logout").addEventListener("click",async()=>{++generacion;bloquear();giros=null;await db.auth.signOut();el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
   await refresh();
  }
 }
