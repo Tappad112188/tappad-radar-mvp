@@ -61,7 +61,7 @@ if(config){
     if(error)throw error;
     if(data.session){await db.auth.signOut();status("Confirma tu correo antes de continuar.");}
     else status("Revisa tu correo para confirmar la cuenta.");
-   }catch{status("No fue posible completar el registro. Intenta nuevamente.");}
+   }catch(e){status(e.code==="over_email_send_rate_limit"?"Espera unos minutos antes de solicitar otro correo.":e.code==="weak_password"?"Elige una contraseña más segura.":"No fue posible completar el registro. Revisa los datos e intenta nuevamente.");}
    finally{el("signup-password").value="";el("signup-button").disabled=!registroHabilitado;}
   };
   el("onboarding-form").onsubmit=e=>{e.preventDefault();operar(async()=>{const {error}=await db.rpc("tappad_registrar_cliente",{p_empresa:el("empresa-nueva").value,p_giros:el("giro-inicial").value});if(error)throw error;await refresh()})};
@@ -109,7 +109,7 @@ if(config){
   const recovery=()=>new URLSearchParams(location.hash.slice(1)).get("type")==="recovery";
   db.auth.onAuthStateChange((event)=>{if(event==="PASSWORD_RECOVERY"){recuperando=true;show("reset")}});
   el("forgot").addEventListener("click",async()=>{const email=el("email").value.trim();if(!email){status("Escribe tu correo electrónico para solicitar el restablecimiento.");return}const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});status(error?"No fue posible solicitar el correo de restablecimiento.":"Si la cuenta existe, recibirás instrucciones por correo.")});
-  el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status("No fue posible establecer la contraseña.");return}recuperando=false;history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
+  el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status(error.code==="same_password"?"La nueva contraseña debe ser diferente de la anterior.":error.code==="weak_password"?"Elige una contraseña más segura.":"No fue posible establecer la contraseña. Solicita otro enlace si expiró.");return}recuperando=false;history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
   async function refresh(){const {data:{user},error}=await db.auth.getUser();if(error||!user){show("auth");return}if(recuperando||recovery()){show("reset");return}await load(user)}
   el("login").addEventListener("submit",async e=>{e.preventDefault();status("");const email=el("email").value.trim(),password=el("password").value;const {error}=await db.auth.signInWithPassword({email,password});el("password").value="";if(error){status("No se pudo iniciar sesión. Revisa tus credenciales.");return}await refresh()});
   el("logout").addEventListener("click",async()=>{++generacion;bloquear();giros=null;await db.auth.signOut();el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
