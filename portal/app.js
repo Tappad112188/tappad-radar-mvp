@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import {crearServicioGiros} from "../frontend/servicio_giros_cliente.js";
 const el=id=>document.getElementById(id);
 const show=id=>{for(const name of ["setup","auth","reset","panel"])el(name).hidden=name!==id};
 const status=s=>{el("status").textContent=s||""};
@@ -10,13 +11,30 @@ if(config){
  if(!url?.startsWith("https://")||!key||key.includes("REEMPLAZAR")){show("setup");status("Configuración pública incompleta.");}
  else {
   const db=createClient(url,key);
+  let giros=null;
+  async function listarGiros(){
+   const list=el("lista-giros");list.replaceChildren();
+   for(const g of await giros.seleccionados()){
+    const d=document.createElement("div");d.className="item";d.textContent=g.descripcion+" · "+g.origen+" ";
+    const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Quitar";
+    b.onclick=()=>operar(async()=>{await giros.quitar(g.id);await listarGiros()});d.append(b);list.append(d);
+   }
+  }
+  async function operar(fn){try{await fn();status("")}catch{status("No se pudo completar la operación. Intenta nuevamente.")}}
+  async function cambiarEmpresa(){giros=crearServicioGiros(db,el("empresa").value);el("resultados-giros").replaceChildren();await listarGiros()}
+  el("empresa").onchange=()=>operar(cambiarEmpresa);
+  el("buscar-giros").onsubmit=e=>{e.preventDefault();operar(async()=>{const servicio=giros;const rows=await servicio.buscar(el("consulta-giro").value);if(servicio!==giros)return;const list=el("resultados-giros");list.replaceChildren();for(const g of rows){const d=document.createElement("div");d.className="item";d.textContent=g.sistema+" · "+g.descripcion+" ";const b=document.createElement("button");b.type="button";b.textContent="Agregar";b.onclick=()=>operar(async()=>{if(servicio!==giros)return;await servicio.agregarCatalogo(g);await listarGiros()});d.append(b);list.append(d)}if(!rows.length)item(list,"Sin coincidencias. Puedes agregar un giro manual.")})};
+  el("manual-giro").onsubmit=e=>{e.preventDefault();operar(async()=>{await giros.agregarManual(el("texto-giro").value);el("texto-giro").value="";await listarGiros()})};
   async function load(user){
+   el("giros").hidden=true;giros=null;el("empresa").replaceChildren();
    show("panel");el("who").textContent=user.email||"Cuenta autenticada";
    for(const id of ["companies","subscriptions","payments"])el(id).replaceChildren();
    const {data:links,error:linkError}=await db.from("usuarios_clientes_tappad").select("cliente_id,rol");
    if(linkError){status("No se pudieron consultar las empresas vinculadas.");return}
    if(!links?.length){item(el("companies"),"Tu cuenta aún no está vinculada a una empresa. Contacta a TAPPAD.");return}
    for(const link of links)item(el("companies"),"Empresa ID "+link.cliente_id+" · "+link.rol);
+   for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent="Empresa "+link.cliente_id;el("empresa").append(o)}
+   el("giros").hidden=false;await operar(cambiarEmpresa);
    const ids=links.map(x=>x.cliente_id);
    const {data:subs,error:subError}=await db.from("suscripciones_tappad").select("id,cliente_id,estado,inicio,fin_periodo,plan_id").in("cliente_id",ids);
    if(subError)status("No se pudieron consultar las suscripciones.");
@@ -35,7 +53,7 @@ if(config){
   el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status("No fue posible establecer la contraseña.");return}history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
   async function refresh(){const {data:{user},error}=await db.auth.getUser();if(error||!user){show("auth");return}if(recovery()){show("reset");return}await load(user)}
   el("login").addEventListener("submit",async e=>{e.preventDefault();status("");const email=el("email").value.trim(),password=el("password").value;const {error}=await db.auth.signInWithPassword({email,password});el("password").value="";if(error){status("No se pudo iniciar sesión. Revisa tus credenciales.");return}await refresh()});
-  el("logout").addEventListener("click",async()=>{await db.auth.signOut();show("auth");status("")});
+  el("logout").addEventListener("click",async()=>{await db.auth.signOut();giros=null;el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
   await refresh();
  }
 }
