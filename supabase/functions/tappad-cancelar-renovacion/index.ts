@@ -22,11 +22,11 @@ Deno.serve(async req=>{
  const {data:client,error:ce}=await db.from("clientes").select("correo,activo").eq("id",clientId).maybeSingle();
  if(ce||!client?.activo||String(client.correo).toLowerCase()!==user.email.toLowerCase())return reply({error:"buyer_client_mismatch"},403);
 
- if(Deno.env.get("TAPPAD_CANCELACION_PUBLICA")!=="SI")return reply({error:"cancellation_not_released"},409);
  let body:any;try{body=await req.json()}catch{return reply({error:"invalid_json"},400);}
  if(body?.confirm!=="CANCELAR_RENOVACION"||!Number.isSafeInteger(body.suscripcion_id)||body.suscripcion_id<1)return reply({error:"confirmation_required"},400);
  const {data:sub,error:se}=await db.from("suscripciones_tappad").select("id,cliente_id,referencia_externa,fin_periodo,renovacion_cancelada_en").eq("id",body.suscripcion_id).eq("cliente_id",clientId).eq("proveedor_cobro","mercadopago_produccion").maybeSingle();
  if(se||!sub||!/^[a-zA-Z0-9_-]{1,128}$/.test(sub.referencia_externa||""))return reply({error:"subscription_not_found"},404);
+ if(Deno.env.get("TAPPAD_CANCELACION_PUBLICA")!=="SI")return reply({error:"cancellation_not_released"},409);
  const {data:attempt,error:te}=await db.from("mercadopago_intentos_contratacion_tappad").select("idempotency_key").eq("suscripcion_id",sub.id).eq("entorno","produccion").eq("estado","creado").eq("mercadopago_preapproval_id",sub.referencia_externa).maybeSingle();
  if(te||!attempt)return reply({error:"subscription_link_invalid"},409);
  const token=Deno.env.get("MERCADOPAGO_PROD_ACCESS_TOKEN"),seller=Deno.env.get("TAPPAD_MERCADOPAGO_SELLER_ID");
