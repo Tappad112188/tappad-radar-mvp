@@ -17,8 +17,18 @@ Deno.serve(async(req)=>{
  const seller=Deno.env.get("TAPPAD_MERCADOPAGO_SELLER_ID");
  if(!token||!seller)throw Error("config");
  const get=async(path:string)=>{
- const r=await fetch("https://api.mercadopago.com"+path,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(10000)});
- if(!r.ok)throw Error("provider");return await r.json();
+ for(let intento=0;intento<3;intento++){
+ let r:Response;
+ try{r=await fetch("https://api.mercadopago.com"+path,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(5000)});}
+ catch(e){if(intento===2)throw e;await new Promise(resolve=>setTimeout(resolve,500*(intento+1)));continue;}
+ if(r.ok)return await r.json();
+ if(![429,500,502,503,504].includes(r.status)||intento===2)throw Error("provider");
+ const retry=r.headers.get("Retry-After");
+ const delay=retry?Number(retry)*1000:500*(intento+1);
+ if(!Number.isFinite(delay)||delay>3000)throw Error("provider_retry_later");
+ await new Promise(resolve=>setTimeout(resolve,Math.max(0,delay)));
+ }
+ throw Error("provider");
  };
  const u=await get("/users/me");
  if(String(u.id)!==seller||u.site_id!=="MLM"||(u.tags||[]).includes("test_user"))throw Error("seller");
@@ -69,7 +79,7 @@ Deno.serve(async(req)=>{
  });
  if(result==="revertido")revertidos++;else if(result==="sin_registro")revisionPendiente++;
  }
- if(renovable&&!revisiones.length)for(const c of candidatos.sort((a,b)=>a.fecha.localeCompare(b.fecha))){
+ if(renovable&&!revisiones.some(r=>!["refunded","charged_back","rejected","cancelled"].includes(r.estado)))for(const c of candidatos.sort((a,b)=>a.fecha.localeCompare(b.fecha))){
  const result=await sql.begin(async tx=>{
  await tx`set local role tappad_activador_privado`;
  await tx`set local lock_timeout='5s'`;
