@@ -2,7 +2,7 @@
 Solo lectura; no modifica bases de datos ni envía correos.
 Uso: py descargar_documentos_secop_lote.py
 """
-import asyncio, json, re, urllib.request, urllib.error
+import asyncio, json, re, urllib.request, urllib.error, hashlib, tempfile
 from urllib.parse import urlparse
 from pathlib import Path
 from datetime import datetime
@@ -65,19 +65,40 @@ async def main():
     carpeta=SALIDA/nombre_seguro(codigo)
     carpeta.mkdir(exist_ok=True)
     descargas=[]
+    procesadas=set()
+    hashes={}
+    for existente in sorted(carpeta.iterdir(),key=lambda p:(bool(re.match(r"^\d+_",p.name)),p.name)):
+     if existente.is_file() and not existente.is_symlink() and not existente.name.startswith("."):
+      with existente.open("rb") as f:
+       hashes.setdefault(hashlib.file_digest(f,"sha256").hexdigest(),existente)
     async def guardar(download):
+     if download in procesadas:return
+     procesadas.add(download)
+     temporal=None
      try:
       nombre=nombre_seguro(download.suggested_filename)
-      ruta=carpeta/nombre
-      i=2
-      while ruta.exists():
-       ruta=carpeta/(str(i)+"_"+nombre)
-       i+=1
-      await download.save_as(ruta)
-      item["archivos"].append({"nombre":download.suggested_filename,"ruta":str(ruta),"bytes":ruta.stat().st_size})
-      print("  Descargado:",ruta.name)
+      with tempfile.NamedTemporaryFile(dir=carpeta,prefix=".secop-",suffix=".tmp",delete=False) as f:
+       temporal=Path(f.name)
+      await download.save_as(temporal)
+      with temporal.open("rb") as f:
+       sha=hashlib.file_digest(f,"sha256").hexdigest()
+      ruta=hashes.get(sha)
+      reutilizado=ruta is not None
+      if ruta is None:
+       ruta=carpeta/nombre
+       i=2
+       while ruta.exists():
+        ruta=carpeta/(str(i)+"_"+nombre)
+        i+=1
+       temporal.replace(ruta)
+       hashes[sha]=ruta
+      if not any(a["ruta"]==str(ruta) for a in item["archivos"]):
+       item["archivos"].append({"nombre":download.suggested_filename,"ruta":str(ruta),"bytes":ruta.stat().st_size,"sha256":sha,"reutilizado":reutilizado})
+      print("  Reutilizado:" if reutilizado else "  Descargado:",ruta.name)
      except Exception as e:
       item["errores"].append("Descarga: "+str(e))
+     finally:
+      if temporal is not None:temporal.unlink(missing_ok=True)
     def evento(download):
      descargas.append(asyncio.create_task(guardar(download)))
     page.on("download",evento)
