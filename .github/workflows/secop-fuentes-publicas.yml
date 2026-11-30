@@ -1,0 +1,45 @@
+name: SECOP - Fuentes publicas alternativas
+on:
+  push:
+    paths:
+      - '.github/workflows/secop-fuentes-publicas.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  consulta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install requests beautifulsoup4
+      - name: Consultar fuentes publicas
+        run: |
+          python - <<'PY'
+          import requests, json
+          from bs4 import BeautifulSoup
+          urls = {
+            'catalogo': 'https://datosabiertos.sefircoahuila.gob.mx/api/3/action/package_search',
+            'android': 'https://sirp.sefircoahuila.gob.mx/sirp/app/android/',
+            'padron': 'https://sippc.sefircoahuila.gob.mx/sippc/',
+            'periodico': 'https://periodico.segobcoahuila.gob.mx/',
+          }
+          for name,url in urls.items():
+              try:
+                  r=requests.get(url,timeout=25,params={'q':'licitaciones OR convocatorias OR SECOP','rows':30} if name=='catalogo' else None)
+                  print(name,r.status_code,r.url)
+                  if r.status_code != 200: continue
+                  if name=='catalogo':
+                      d=r.json()['result']
+                      print('count',d['count'])
+                      for x in d['results']: print(x['name'],x['title'])
+                  else:
+                      s=BeautifulSoup(r.text,'html.parser')
+                      for a in s.find_all('a',href=True):
+                          h=a['href']; t=a.get_text(' ',strip=True)
+                          if 'secop' in (h+' '+t).lower() or (name=='periodico' and any(k in (h+' '+t).lower() for k in ['2026','archivo','consulta'])):
+                              print(t[:160],requests.compat.urljoin(r.url,h))
+              except Exception as e: print(name,type(e).__name__,str(e)[:300])
+          PY
