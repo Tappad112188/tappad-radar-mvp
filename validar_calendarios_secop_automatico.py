@@ -21,7 +21,7 @@ def evidencia_documental(f, etapa, fuente):
     if "DOCUMENTO WORD" not in fuente.upper():
         return False, "origen documental sin pagina ni Word verificable"
     docs = f.get("documentos") or []
-    candidatos = [d for d in docs if str(d.get("nombre") or "").lower().endswith(".docx")
+    candidatos = [d for d in docs if str(d.get("nombre") or "").lower().endswith((".docx", ".doc"))
                   and str(d.get("nombre")) in fuente and not d.get("error")]
     if len(candidatos) != 1:
         return False, "documento Word no identificable de forma unica"
