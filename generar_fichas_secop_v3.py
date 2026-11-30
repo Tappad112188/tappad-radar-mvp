@@ -36,6 +36,39 @@ def docx_texto(p):
   root=ET.fromstring(z.read("word/document.xml"))
   ns="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
   return [("documento Word", "\n".join("".join(x.text or "" for x in para.iter(ns+"t")) for para in root.iter(ns+"p")))]
+def doc_texto(p):
+ import win32com.client
+ import pythoncom
+ pythoncom.CoInitialize()
+ word = None
+ doc = None
+ try:
+  word = win32com.client.DispatchEx("Word.Application")
+  word.Visible = False
+  word.DisplayAlerts = 0
+  word.AutomationSecurity = 3
+  doc = word.Documents.Open(
+   FileName=str(p.resolve()),
+   ConfirmConversions=False,
+   ReadOnly=True,
+   AddToRecentFiles=False,
+   Visible=False,
+   NoEncodingDialog=True
+  )
+  texto = doc.Content.Text
+  texto = texto.replace("\r", "\n").replace("\x07", "\n")
+  return [("documento Word DOC", texto)]
+ finally:
+  try:
+   if doc is not None:
+    doc.Close(False)
+  finally:
+   try:
+    if word is not None:
+     word.Quit()
+   finally:
+    pythoncom.CoUninitialize()
+
 def pdf_texto(p):
  with pymupdf.open(p) as d:return [(f"página {i+1}",pg.get_text()) for i,pg in enumerate(d)]
 
@@ -159,12 +192,12 @@ def main():
   codigo=r["codigo"];carpeta=BASE/re.sub(r"[^A-Za-z0-9._-]+","_",codigo).strip("._")[:110]
   docs=[];vistos=set();secciones=[]
   for p in sorted(carpeta.glob("*")) if carpeta.exists() else []:
-   if p.suffix.lower() not in (".pdf",".docx"):continue
+   if p.suffix.lower() not in (".pdf",".docx",".doc"):continue
    sha=hashlib.sha256(p.read_bytes()).hexdigest()
    if sha in vistos:continue
    vistos.add(sha)
    try:
-    sec=pdf_texto(p) if p.suffix.lower()==".pdf" else docx_texto(p)
+    sec=pdf_texto(p) if p.suffix.lower()==".pdf" else (doc_texto(p) if p.suffix.lower()==".doc" else docx_texto(p))
     secciones.extend([(p.name+" · "+loc,txt) for loc,txt in sec])
     docs.append({"nombre":p.name,"sha256":sha,"secciones":len(sec)})
    except Exception as e:docs.append({"nombre":p.name,"error":str(e)})
