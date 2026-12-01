@@ -6,7 +6,7 @@ from datetime import datetime,timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from motor_alertas_secop import consultar, coincide, PERMITIDOS
+from motor_alertas_secop import consultar, PERMITIDOS, preferencias_clientes, coincidencias_secop
 
 ROOT=Path(__file__).resolve().parent
 LOGO=ROOT/"assets"/"logo_tappad.png"
@@ -182,6 +182,7 @@ def main():
         "and":"(fecha_publicacion.lt."+(ahora.date()+timedelta(days=1)).isoformat()+"T00:00:00,fecha_apertura.gt."+ahora.strftime("%Y-%m-%dT%H:%M:%S")+")",
         "limit":"1000"})
     clientes=consultar("clientes",{"select":"id,empresa,correo,palabras_clave,activo","activo":"eq.true","limit":"1000"})
+    coberturas, giros = preferencias_clientes()
     ocupados=consultar("notificaciones_enviadas",{"select":"cliente_id,licitacion_id,estado","limit":"10000"})
     ocup={(int(x["cliente_id"]),int(x["licitacion_id"])) for x in ocupados}
     tareas=[]
@@ -192,7 +193,7 @@ def main():
             if args.prueba_controlada and (l["id"]!=2754 or c["id"]!=4):continue
             if (c["id"],l["id"]) in ocup:continue
             hits=(["Prueba controlada de entrega SECOP"] if args.prueba_controlada else
-                  list(dict.fromkeys(k.strip() for k in (c.get("palabras_clave") or "").split(",") if coincide(k,desc))))
+                  coincidencias_secop(c,l,coberturas,giros))
             if not hits:continue
             destino=(c.get("correo") or "").strip().casefold()
             tareas.append((c,l,hits,destino))
