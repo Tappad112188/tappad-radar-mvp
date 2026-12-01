@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
+from collections import defaultdict
+from motor_coincidencias import evaluar_secop, coincide_termino, normalizar
 
 ROOT=Path(__file__).resolve().parent
 SALIDA=ROOT/"documentos_secop_lote"/"simulacion_alertas_secop.json"
@@ -22,15 +24,31 @@ def consultar(tabla, parametros):
     with urlopen(req,timeout=45) as respuesta:
         return json.load(respuesta)
 
-def normalizar(valor):
-    texto=unicodedata.normalize("NFD",str(valor or "").casefold())
-    return "".join(c for c in texto if unicodedata.category(c)!="Mn")
-
 def coincide(clave,descripcion):
-    clave=normalizar(clave).strip()
-    if len(clave)<3:
-        return False
-    return re.search(r"(?<!\w)"+re.escape(clave)+r"(?!\w)",normalizar(descripcion)) is not None
+    return coincide_termino(clave, descripcion)
+
+
+def preferencias_clientes():
+    coberturas, giros = defaultdict(list), defaultdict(list)
+    for tabla, campos, destino, filtros in (
+        ("clientes_ubicaciones", "cliente_id,estado,municipio", coberturas, {}),
+        ("clientes_giros_preferencias_tappad", "cliente_id,origen,clave,descripcion,activo", giros, {"activo":"eq.true"}),
+    ):
+        offset = 0
+        while True:
+            filas = consultar(tabla, {"select":campos,"order":"cliente_id.asc","limit":"500","offset":str(offset),**filtros})
+            for fila in filas:
+                destino[fila["cliente_id"]].append(fila)
+            if not filas:
+                break
+            offset += len(filas)
+    return coberturas, giros
+
+
+def coincidencias_secop(cliente, licitacion, coberturas, giros):
+    resultado = evaluar_secop(cliente, licitacion, coberturas.get(cliente["id"], []), giros.get(cliente["id"], []))
+    return list(dict.fromkeys(resultado["terminos"])) if resultado["categoria"] == "dentro_de_cobertura" else []
+
 
 def main():
     parser=argparse.ArgumentParser()
@@ -50,6 +68,7 @@ def main():
     if not args.incluir_inactivos:
         filtro_clientes["activo"]="eq.true"
     clientes=consultar("clientes",filtro_clientes)
+    coberturas, giros = preferencias_clientes()
     enviados=consultar("notificaciones_enviadas",{"select":"cliente_id,licitacion_id,estado","limit":"10000"})
     ya={(int(n["cliente_id"]),int(n["licitacion_id"])) for n in enviados if n.get("estado") in ("enviado","pendiente","procesando")}
     resultados=[]
@@ -58,8 +77,7 @@ def main():
             continue
         descripcion=" ".join((l.get("nombre_procedimiento") or "",l.get("descripcion") or ""))
         for c in clientes:
-            claves=[x.strip() for x in (c.get("palabras_clave") or "").split(",") if x.strip()]
-            hits=list(dict.fromkeys(x for x in claves if coincide(x,descripcion)))
+            hits=coincidencias_secop(c,l,coberturas,giros)
             if not hits:
                 continue
             destino=(c.get("correo") or "").strip().lower()
