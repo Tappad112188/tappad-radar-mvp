@@ -142,9 +142,11 @@ def main():
         mensaje.add_alternative(html,subtype="html")
         mensaje.get_payload()[-1].add_related(logo,maintype="image",subtype="png",cid="<tappad-logo>",filename="logo_tappad.png",disposition="inline")
         try:
-            with smtplib.SMTP("smtp.gmail.com",587,timeout=35) as smtp:
+            from smtp_recuperacion import conectar_seguro
+            def autenticar(smtp):
                 smtp.ehlo();smtp.starttls();smtp.ehlo()
                 smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_APP_PASSWORD"])
+            with conectar_seguro(lambda: smtplib.SMTP("smtp.gmail.com",587,timeout=35), autenticar) as smtp:
                 smtp.send_message(mensaje)
         except Exception as exc:
             # Puede haber aceptacion SMTP antes del error: NO reintentar automaticamente.
