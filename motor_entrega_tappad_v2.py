@@ -100,7 +100,7 @@ def main():
     if os.environ.get("TAPPAD_ENVIO_REAL")!="SI": raise SystemExit("Envio real deshabilitado por configuracion")
     # Piloto cerrado: no enviar a destinatarios ajenos a las dos cuentas autorizadas.
     destinos_piloto={"tappadcons@gmail.com","gerardotapia112188@gmail.com"}
-    if any(destino.casefold() not in destinos_piloto for _,destino,_,_ in tareas):
+    if piloto and any(destino.casefold() not in destinos_piloto for _,destino,_,_ in tareas):
         raise SystemExit("Envio real bloqueado: destinatario fuera del piloto autorizado")
     configuraciones=consulta("configuracion_operativa_tappad","clave,valor",{"clave":"eq.alertas_automaticas_habilitadas"})
     config={fila["clave"]:fila["valor"] for fila in configuraciones}
@@ -123,6 +123,10 @@ def main():
         # Revalidar inmediatamente antes de reservar el lote.
         if not (piloto and cid in pilotos and destino.casefold()==pilotos[cid]) and not acceso_comercial_vigente(cid):
             raise SystemExit("Envio bloqueado: vigencia comercial revocada " + str(cid))
+        for lid in ids:
+            filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,estatus,fecha_apertura,fuente"})
+            if len(filas)!=1 or not autorizar_envio_real(config,filas[0])[0]:
+                raise SystemExit("Vigencia no confirmada antes de reserva")
         # Reserva atomica PostgreSQL: lote completo o ninguna reserva.
         try:
             reservado=api("POST","rpc/tappad_reservar_lote",None,{"p_cliente":cid,"p_licitaciones":ids})
