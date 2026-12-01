@@ -41,11 +41,44 @@ Deno.serve(async(req)=>{
  count("clientes"),count("clientes",{activo:"eq.true"}),count("licitaciones",{fuente:"eq.ComprasMX"}),count("licitaciones",{fuente:"eq.SECOP Coahuila"}),count("notificaciones_enviadas",{estado:"eq.enviado"}),count("pagos_tappad",{estado:"eq.pagado",proveedor_cobro:"eq.mercadopago_produccion"}),count("suscripciones_tappad",{proveedor_cobro:"eq.mercadopago_produccion"})]);
  return reply(200,{ok:true,resumen:{clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion},consultado_en:new Date().toISOString()});
  }
+ if(section==="cliente_detalle"){
+ const id=url.searchParams.get("id")||"";
+ if(!/^[1-9][0-9]{0,14}$/.test(id))return reply(400,{error:"Cliente invalido"});
+ const filter="eq."+id;
+ const cliente=await read("clientes",{select:"id,empresa,rfc,correo,nombre_contacto,telefono,ciudad,estado,activo,fecha_registro,palabras_clave",id:filter,limit:"1"});
+ if(!cliente.length)return reply(404,{error:"Cliente no encontrado"});
+ const [giros,cobertura,suscripciones,acceso,girosClasicos]=await Promise.all([
+ read("clientes_giros_preferencias_tappad",{select:"origen,clave,descripcion,activo",cliente_id:filter,order:"id.asc",limit:"1000"}),
+ read("clientes_ubicaciones",{select:"estado,municipio",cliente_id:filter,order:"id.asc",limit:"1000"}),
+ read("suscripciones_tappad",{select:"id,plan_id,estado,fin_periodo,proveedor_cobro",cliente_id:filter,order:"id.desc",limit:"1000"}),
+ read("acceso_comercial_tappad",{select:"estado,origen,vigente_hasta",cliente_id:filter,limit:"1000"}),
+ read("clientes_giros",{select:"giro_id",cliente_id:filter,limit:"1000"})]);
+ const catalogo=girosClasicos.length?await read("giros_comerciales",{select:"id,nombre,activo",id:"in.("+girosClasicos.map((x:any)=>x.giro_id).join(",")+")",limit:"1000"}):[];
+ return reply(200,{ok:true,cliente:cliente[0],giros,cobertura,suscripciones,acceso,girosClasicos:catalogo});
+ }
  if(!Object.hasOwn(sections,section))return reply(400,{error:"Seccion no permitida"});
  const offset=Number(url.searchParams.get("offset")||0);
  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return reply(400,{error:"Paginacion invalida"});
  const [table,select,order]=sections[section];
- const rows=await read(table,{select,order,limit:"101",offset:String(offset)});
+ const params:Record<string,string>={select,order,limit:"101",offset:String(offset)};
+ if(section==="clientes"){
+ params.select="id,empresa,rfc,correo,nombre_contacto,telefono,ciudad,estado,activo,fecha_registro";
+ const q=(url.searchParams.get("q")||"").trim();
+ if(q.length>100||/[^\p{L}\p{N} @._+&'-]/u.test(q))return reply(400,{error:"Busqueda invalida"});
+ if(q){const pattern="*"+q.replace(/_/g,"\\\\_")+"*";params.or="(empresa.ilike."+pattern+",rfc.ilike."+pattern+",correo.ilike."+pattern+")";}
+ const active=url.searchParams.get("activo")||"todos";
+ if(!["todos","true","false"].includes(active))return reply(400,{error:"Filtro invalido"});
+ if(active!=="todos")params.activo="eq."+active;
+ }
+ const rows=await read(table,params);
+ if(section==="clientes"){
+ const ids=rows.slice(0,100).map((r:{id:number})=>r.id);
+ if(ids.length){
+ const filter="in.("+ids.join(",")+")";
+ const [access,subs]=await Promise.all([read("acceso_comercial_tappad",{select:"cliente_id,estado,vigente_hasta",cliente_id:filter,limit:"1000"}),read("suscripciones_tappad",{select:"cliente_id,estado,fin_periodo,proveedor_cobro",cliente_id:filter,order:"id.desc",limit:"1000"})]);
+ for(const r of rows){const a=access.find((x:any)=>x.cliente_id===r.id);const s=subs.find((x:any)=>x.cliente_id===r.id&&x.proveedor_cobro==="mercadopago_produccion");r.acceso_comercial=a?.estado??"sin registro";r.vigente_hasta=a?.vigente_hasta??null;r.suscripcion_productiva=s?.estado??"sin registro";}
+ }
+ }
  return reply(200,{ok:true,seccion:section,datos:rows.slice(0,100),siguiente:rows.length>100?offset+100:null});
  }catch{return reply(503,{error:"Consulta administrativa no disponible"});}
 });
