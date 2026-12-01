@@ -2,10 +2,12 @@ const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"au
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:cors});
 const sections:Record<string,[string,string,string]> = {
  clientes:["clientes","id,empresa,correo,activo,fecha_registro,estado","id.desc"],
- suscripciones:["suscripciones_tappad","id,cliente_id,plan_id,estado,fin_periodo,proveedor_cobro","id.desc"],
+ suscripciones:["suscripciones_tappad","id,cliente_id,plan_id,estado,inicio,fin_periodo,renovacion_cancelada_en,proveedor_cobro","id.desc"],
  pagos:["pagos_tappad","id,suscripcion_id,monto_mxn,estado,proveedor_cobro,fecha_pago","id.desc"],
  licitaciones:["licitaciones","id,numero_procedimiento,nombre_procedimiento,fuente,estatus,fecha_publicacion,fecha_apertura","id.desc"],
  alertas:["notificaciones_enviadas","id,cliente_id,licitacion_id,estado,intentos,enviado_en,actualizado_en","id.desc"],
+ ciclos:["ciclos_facturacion_tappad","id,suscripcion_id,proximo_cobro_observado,estado,fuente,observado_en","id.desc"],
+ activaciones:["activaciones_comerciales_tappad","id,cliente_id,suscripcion_id,pago_id,periodo_inicio,periodo_fin,estado","id.desc"],
  accesos:["acceso_comercial_tappad","cliente_id,suscripcion_id,estado,vigente_hasta","cliente_id.desc"]
 };
 Deno.serve(async(req)=>{
@@ -41,6 +43,22 @@ Deno.serve(async(req)=>{
  count("clientes"),count("clientes",{activo:"eq.true"}),count("licitaciones",{fuente:"eq.ComprasMX"}),count("licitaciones",{fuente:"eq.SECOP Coahuila"}),count("notificaciones_enviadas",{estado:"eq.enviado"}),count("pagos_tappad",{estado:"eq.pagado",proveedor_cobro:"eq.mercadopago_produccion"}),count("suscripciones_tappad",{proveedor_cobro:"eq.mercadopago_produccion"})]);
  return reply(200,{ok:true,resumen:{clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion},consultado_en:new Date().toISOString()});
  }
+ if(section==="finanzas"){
+ const all=async(table:string,params:Record<string,string>)=>{
+ const result:any[]=[];for(let offset=0;offset<100000;offset+=500){const batch=await read(table,{...params,order:"id.asc",limit:"500",offset:String(offset)});result.push(...batch);if(batch.length<500)return result;}throw Error("Limite de consulta");
+ };
+ const now=new Date(),parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Monterrey",year:"numeric",month:"2-digit"}).formatToParts(now);
+ const y=Number(parts.find(x=>x.type==="year")?.value),m=Number(parts.find(x=>x.type==="month")?.value);
+ const start=new Date(Date.UTC(y,m-1,1,6)).toISOString(),end=new Date(Date.UTC(y,m,1,6)).toISOString();
+ const prod="eq.mercadopago_produccion";
+ const [payments,subs]=await Promise.all([
+ all("pagos_tappad",{select:"id,monto_mxn,estado,fecha_pago",proveedor_cobro:prod,estado:"eq.pagado",fecha_pago:"gte."+start,and:"(fecha_pago.lt."+end+")"}),
+ all("suscripciones_tappad",{select:"id,plan_id,estado,fin_periodo,renovacion_cancelada_en",proveedor_cobro:prod})]);
+ const cents=payments.reduce((sum,p)=>sum+Math.round(Number(p.monto_mxn)*100),0);
+ const horizon=now.getTime()+30*86400000;
+ const upcoming=subs.filter(s=>s.fin_periodo&&Date.parse(s.fin_periodo)>now.getTime()&&Date.parse(s.fin_periodo)<=horizon);
+ return reply(200,{ok:true,resumen:{cobrosMes:cents/100,pagosMes:payments.length,suscripciones:subs.length,mensuales:subs.filter(s=>s.plan_id===1).length,anuales:subs.filter(s=>s.plan_id===3).length,finPeriodo30:upcoming.length,cancelaciones:subs.filter(s=>s.renovacion_cancelada_en).length},consultado_en:now.toISOString()});
+ }
  if(section==="cliente_detalle"){
  const id=url.searchParams.get("id")||"";
  if(!/^[1-9][0-9]{0,14}$/.test(id))return reply(400,{error:"Cliente invalido"});
@@ -69,6 +87,11 @@ Deno.serve(async(req)=>{
  const active=url.searchParams.get("activo")||"todos";
  if(!["todos","true","false"].includes(active))return reply(400,{error:"Filtro invalido"});
  if(active!=="todos")params.activo="eq."+active;
+ }
+ if(section==="suscripciones"||section==="pagos"){
+ const mode=url.searchParams.get("ambiente")||"produccion";
+ if(!["produccion","prueba","todos"].includes(mode))return reply(400,{error:"Ambiente invalido"});
+ if(mode!=="todos")params.proveedor_cobro="eq.mercadopago_"+mode;
  }
  const rows=await read(table,params);
  if(section==="clientes"){
