@@ -50,6 +50,57 @@ PALABRAS_GENERICAS = frozenset({
 })
 
 
+# Equivalencias explícitas: no aplicar stemming indiscriminado.
+_GRUPOS = (
+    ("medicamento", "medicamentos"),
+    ("material", "materiales"),
+    ("computadora", "computadoras", "ordenador", "ordenadores"),
+    ("impresora", "impresoras"),
+    ("servicio", "servicios"),
+    ("equipo", "equipos"),
+    ("articulo", "articulos"),
+    ("reactivo", "reactivos"),
+    ("ambulancia", "ambulancias"),
+    ("refaccion", "refacciones"),
+    ("llanta", "llantas"),
+    ("luminaria", "luminarias"),
+    ("vehiculo", "vehiculos"),
+    ("herramienta", "herramientas"),
+    ("uniforme", "uniformes"),
+    ("adquisicion", "adquisiciones"),
+)
+_EQUIVALENCIAS = {forma: grupo[0] for grupo in _GRUPOS for forma in grupo}
+
+
+def canon_tematica(valor):
+    tokens = [_EQUIVALENCIAS.get(t, t) for t in normalizar(valor).split()]
+    return " ".join(tokens)
+
+
+def coincide_termino(termino, texto):
+    termino = normalizar(termino)
+    if len(termino) < 3 or termino in PALABRAS_GENERICAS:
+        return False
+    clave = canon_tematica(termino)
+    cuerpo = " " + canon_tematica(texto) + " "
+    variantes = {clave}
+    if clave == "mobiliario de oficina":
+        variantes.add("mobiliario para oficina")
+    elif clave == "mobiliario para oficina":
+        variantes.add("mobiliario de oficina")
+    return any(" " + v + " " in cuerpo for v in variantes)
+
+
+def evaluar_secop(proveedor, licitacion, coberturas, preferencias=None):
+    # SECOP Coahuila es fuente estatal; no inferir municipio.
+    expediente = dict(licitacion)
+    if normalizar(expediente.get("fuente")) != "secop coahuila":
+        raise ValueError("Fuente SECOP no confirmada")
+    if not expediente.get("entidad_federativa"):
+        expediente["entidad_federativa"] = "Coahuila"
+    return evaluar_licitacion(proveedor, expediente, coberturas, preferencias)
+
+
 def coincidencias_catalogo(texto, preferencias):
     """Coincidencias conservadoras con descripciones SAT/CUCOP.
 
@@ -76,7 +127,7 @@ def coincidencias_catalogo(texto, preferencias):
         # y específico, para evitar clasificar licitaciones por "material".
         if len(descripcion.split()) == 1 and len(distintivas) == 1 and len(distintivas[0]) >= 7:
             frases.append(distintivas[0])
-        if not any(" " + frase + " " in texto for frase in frases):
+        if not any(coincide_termino(frase, texto) for frase in frases):
             continue
         hallazgos.append({
             "origen": origen,
@@ -91,7 +142,7 @@ def evaluar_licitacion(proveedor, licitacion, coberturas, preferencias=None):
     campos = ("nombre_procedimiento", "descripcion", "tipo_contratacion")
     texto = " ".join(normalizar(licitacion.get(campo)) for campo in campos)
     texto = f" {texto} "
-    encontrados = [t for t in palabras_proveedor(proveedor.get("palabras_clave")) if f" {t} " in texto]
+    encontrados = [t for t in palabras_proveedor(proveedor.get("palabras_clave")) if coincide_termino(t, texto)]
     claves_catalogo = coincidencias_catalogo(texto, preferencias)
     dentro, motivo = coincide_estado(licitacion.get("entidad_federativa"), coberturas)
     categoria = ("dentro_de_cobertura" if dentro and motivo == "coincidencia" else
