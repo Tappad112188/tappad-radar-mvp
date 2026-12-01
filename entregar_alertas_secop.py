@@ -261,8 +261,8 @@ def main():
         mensaje.add_alternative(cuerpo,subtype="html")
         mensaje.get_payload()[-1].add_related(LOGO.read_bytes(),maintype="image",subtype="png",cid="<tappad-logo>",filename="logo_tappad.png",disposition="inline")
         try:
-            with smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=40) as smtp:
-                smtp.login(REMITENTE,clave)
+            from smtp_recuperacion import conectar_seguro
+            with conectar_seguro(lambda: smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=40), lambda smtp: smtp.login(REMITENTE,clave)) as smtp:
                 smtp.send_message(mensaje)
         except Exception as exc:
             actualizar(cid,lid,"error","ENTREGA INCIERTA: "+str(exc)[:180])
