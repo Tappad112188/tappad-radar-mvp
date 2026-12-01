@@ -268,7 +268,8 @@ def main():
             actualizar(cid,lid,"error","ENTREGA INCIERTA: "+str(exc)[:180])
             raise SystemExit("SMTP incierto: revisar manualmente, NO reintentar") from exc
         marker.write_text(json.dumps({"cliente_id":cid,"licitacion_id":lid,"smtp":"aceptado","fecha":ahora.isoformat()}),encoding="utf-8")
-        actualizar(cid,lid,"enviado")
+        from conciliacion_entregas import confirmar_aceptacion
+        confirmar_aceptacion(lambda c,l: actualizar(c,l,"enviado"), lambda c,l: api("GET","notificaciones_enviadas",{"cliente_id":"eq."+str(c),"licitacion_id":"eq."+str(l),"select":"estado,enviado_en"}),cid,lid)
         print("SMTP ACEPTADO Y REGISTRADO:",cid,lid)
     print("FIN. Aceptacion SMTP no confirma lectura.")
 
