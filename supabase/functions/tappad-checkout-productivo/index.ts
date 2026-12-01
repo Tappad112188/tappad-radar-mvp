@@ -22,6 +22,11 @@ Deno.serve(async req=>{
  const clientId=links[0].cliente_id;
  const {data:client,error:ce}=await db.from("clientes").select("correo,activo").eq("id",clientId).maybeSingle();
  if(ce||!client?.activo||String(client.correo).toLowerCase()!==user.email.toLowerCase())return reply({error:"buyer_client_mismatch"},403);
+ const {data:cfg,error:legalError}=await db.from("configuracion_legal_tappad").select("aprobado").eq("id",true).single();
+ const {data:docs,error:docError}=await db.from("documentos_legales_tappad").select("tipo,version").eq("aprobado",true);
+ if(legalError||docError||!cfg?.aprobado||docs?.length!==3)return reply({error:"legal_not_released"},409);
+ const {data:accepted,error:acceptError}=await db.from("consentimientos_legales_tappad").select("tipo,version").eq("usuario_id",user.id).eq("cliente_id",clientId);
+ if(acceptError||!docs.every(d=>accepted?.some(a=>a.tipo===d.tipo&&a.version===d.version)))return reply({error:"legal_acceptance_required"},409);
  const publico=Deno.env.get("TAPPAD_CHECKOUT_PUBLICO")==="SI";
  const token=Deno.env.get("MERCADOPAGO_PROD_ACCESS_TOKEN");
  if(!token)return reply({error:"configuration_missing"},503);
@@ -50,6 +55,10 @@ Deno.serve(async req=>{
  const plan=plans?.find(p=>p.id===body.plan_id);
  const pilot=Number(clientId)===4&&user.email?.toLowerCase()==="tappadcons@gmail.com"&&body.plan_id===1;
  if(!plan||!(pilot||(publico&&plan.activo)))return reply({error:"checkout_not_released"},409);
+ const policy=docs.find(d=>d.tipo==="politica_comercial");
+ if(body.consentimiento_recurrente!==true||body.version_politica!==policy?.version||body.importe!==Number(plan.precio_mxn)||body.periodicidad!==plan.periodicidad)return reply({error:"recurring_consent_required"},409);
+ const {error:consentError}=await db.from("consentimientos_recurrentes_tappad").insert({usuario_id:user.id,cliente_id:clientId,plan_id:plan.id,importe:plan.precio_mxn,periodicidad:plan.periodicidad,version_politica:policy.version});
+ if(consentError)return reply({error:"consent_record_failed"},503);
  let seller:any;try{seller=await mp("/users/me");if(!seller.id||seller.site_id!=="MLM"||!Array.isArray(seller.tags)||seller.tags.includes("test_user"))throw Error("seller_invalid");
  const {data:m,error:me}=await db.from("mercadopago_planes_tappad").select("mercadopago_plan_id").eq("entorno","produccion").eq("plan_id",plan.id).single();
  if(me||!m||!/^[a-zA-Z0-9_-]+$/.test(m.mercadopago_plan_id))throw Error("mapping_invalid");
