@@ -30,11 +30,10 @@ if(config){
    el("legal-accept").hidden=!data.ready;
    for(const r of data.solicitudes||[])item(el("legal-history"),"Folio "+r.id+" · "+r.tipo+" · "+r.estado);
   }
-  el("legal-accept").onsubmit=e=>{e.preventDefault();operar(async()=>{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"aceptar",acepto:el("legal-agree").checked,versiones:legalDocs.map(({tipo,version})=>({tipo,version}))}});if(error||!data?.ok)throw Error("legal");await cargarLegal()})};
+  el("legal-accept").onsubmit=e=>{e.preventDefault();operar(async()=>{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"aceptar",acepto:el("legal-agree").checked,versiones:legalDocs.map(({tipo,version})=>({tipo,version}))}});if(error||!data?.ok)throw Error("legal");await cargarLegal();await disponibilidad()})};
   el("legal-request").onsubmit=e=>{e.preventDefault();const b=e.submitter;b.disabled=true;operar(async()=>{try{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"solicitud",tipo:el("legal-type").value,detalle:el("legal-detail").value}});if(error||!data?.ok)throw Error("request");el("legal-detail").value="";await cargarLegal()}finally{b.disabled=false}})};
   async function disponibilidad(){
-   bloquear();return;
-   const g=generacion;
+   bloquear();const g=generacion;
    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
    if(g!==generacion||error||!data?.ok)return;
    for(const b of botones)b.disabled=!(data.planes_habilitados?.includes(Number(b.dataset.plan))||(Number(b.dataset.plan)===1&&data.pilot_checkout_enabled));
@@ -42,9 +41,11 @@ if(config){
   for(const b of botones)b.onclick=async()=>{
    const plan=Number(b.dataset.plan);
    if(![1,3].includes(plan)||!confirm(plan===1?"Continuar a Mercado Pago: $449 MXN cada mes.":"Continuar a Mercado Pago: $4,490 MXN cada año."))return;
+   const policy=legalDocs.find(d=>d.tipo==="politica_comercial");
+   if(!policy||!confirm("Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
    bloquear();
    try{
-    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO"}});
+    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO",consentimiento_recurrente:true,version_politica:policy.version,importe:plan===1?449:4490,periodicidad:plan===1?"mensual":"anual"}});
     if(error||!data?.ok)throw Error("checkout");
     const link=new URL(data.checkout_url);
     if(link.protocol!=="https:"||!["www.mercadopago.com.mx","mercadopago.com.mx"].includes(link.hostname)||link.username||link.password||link.port||link.pathname!=="/subscriptions/checkout")throw Error("url");
@@ -106,7 +107,7 @@ if(config){
    else if(!subs?.length)item(el("subscriptions"),"No hay suscripciones registradas.");
    else for(const s of subs){
     const d=document.createElement("div");d.className="item";d.textContent="Empresa "+s.cliente_id+" · Estado: "+s.estado+" · Vencimiento: "+(s.fin_periodo||"No definido");
-    if(s.renovacion_cancelada_en){item(d,"Renovación cancelada. El periodo pagado conserva su vigencia.");}
+    if(s.renovacion_cancelada_en){item(d,"Renovación cancelada. El periodo pagado conserva su vigencia.");const receipt=document.createElement("button");receipt.type="button";receipt.textContent="Descargar comprobante";receipt.onclick=()=>{const blob=new Blob(["TAPPAD Radar\nComprobante de cancelación de renovación\nSuscripción: "+s.id+"\nCancelación registrada: "+s.renovacion_cancelada_en+"\nVigencia registrada: "+(s.fin_periodo||"No definida")+"\nNo se realizarán futuras renovaciones de esta suscripción."],{type:"text/plain;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="cancelacion-tappad-"+s.id+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};d.append(receipt);}
     else if(s.proveedor_cobro==="mercadopago_produccion"&&["activa","pendiente","vencida"].includes(s.estado)){
      const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Cancelar renovación";
      b.disabled=config.CANCELACION_PUBLICA!==true;
