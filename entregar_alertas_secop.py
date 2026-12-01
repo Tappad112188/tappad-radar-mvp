@@ -195,7 +195,7 @@ def main():
     datetime.strptime(fecha,"%Y-%m-%d")
     lic=consultar("licitaciones",{
         "select":"id,numero_procedimiento,nombre_procedimiento,descripcion,fecha_publicacion,fecha_junta_aclaraciones,fecha_apertura,fecha_fallo_programado,validacion_calendario,fuente,estatus",
-        "fuente":"eq.SECOP Coahuila","estatus":"eq.vigente",
+        "fuente":"eq.SECOP Coahuila","estatus":"ilike.vigente",
         "fecha_publicacion":"gte."+fecha+"T00:00:00",
         "and":"(fecha_publicacion.lt."+(ahora.date()+timedelta(days=1)).isoformat()+"T00:00:00)",
         "limit":"1000"})
