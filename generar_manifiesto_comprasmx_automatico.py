@@ -40,7 +40,7 @@ def construir():
     clientes=consulta("clientes","id,empresa,correo,activo,palabras_clave",{"activo":"eq.true"})
     ubicaciones=consulta("clientes_ubicaciones","cliente_id,estado,municipio")
     giros=consulta("clientes_giros_preferencias_tappad","cliente_id,origen,clave,descripcion,activo",{"activo":"eq.true"})
-    licitaciones=consulta("licitaciones","id,numero_procedimiento,nombre_procedimiento,descripcion,fuente,entidad_federativa,estatus,fecha_publicacion,fecha_registro,fecha_apertura,fecha_junta_aclaraciones,fecha_fallo_programado,url_procedimiento,validacion_calendario")
+    licitaciones=consulta("licitaciones","id,numero_procedimiento,nombre_procedimiento,descripcion,tipo_contratacion,fuente,entidad_federativa,estatus,fecha_publicacion,fecha_registro,fecha_apertura,fecha_junta_aclaraciones,fecha_fallo_programado,url_procedimiento,validacion_calendario")
     historial=consulta("notificaciones_enviadas","cliente_id,licitacion_id,estado")
     coberturas,preferencias=defaultdict(list),defaultdict(list)
     for item in ubicaciones: coberturas[item["cliente_id"]].append(item)
