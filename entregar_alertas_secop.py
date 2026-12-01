@@ -252,7 +252,12 @@ def main():
         if reservado is not True:
             print("RESERVA NO AUTORIZADA:",cid,lid)
             continue
+        from documentos_entrega_secop import seleccionar, PORTAL
+        adjuntos=seleccionar(ROOT/"documentos_secop_lote",l)
         cuerpo,plano=mensaje_html(l,hits)
+        aviso=("Bases verificadas adjuntas. Consulte modificaciones posteriores." if adjuntos else "Bases no adjuntas: consulte el portal oficial por número de procedimiento.")
+        cuerpo=cuerpo.replace("</body>","<p>"+html.escape(aviso)+" <a href=\""+PORTAL+"\">Portal oficial SECOP</a></p></body>")
+        plano+="\n"+aviso+" "+PORTAL
         mensaje=EmailMessage()
         mensaje["From"]=REMITENTE
         mensaje["To"]=destino
@@ -260,6 +265,8 @@ def main():
         mensaje.set_content(plano+"\n\nFechas preliminares; verificar modificaciones oficiales.")
         mensaje.add_alternative(cuerpo,subtype="html")
         mensaje.get_payload()[-1].add_related(LOGO.read_bytes(),maintype="image",subtype="png",cid="<tappad-logo>",filename="logo_tappad.png",disposition="inline")
+        for nombre,contenido in adjuntos:
+            mensaje.add_attachment(contenido,maintype="application",subtype="octet-stream",filename=nombre)
         try:
             from smtp_recuperacion import conectar_seguro
             with conectar_seguro(lambda: smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=40), lambda smtp: smtp.login(REMITENTE,clave)) as smtp:
