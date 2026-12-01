@@ -152,7 +152,9 @@ def main():
             # Puede haber aceptacion SMTP antes del error: NO reintentar automaticamente.
             actualizar(cid,ids,"error","ENTREGA INCIERTA: "+str(exc)[:200])
             raise SystemExit("Envio no confirmado. Requiere conciliacion manual.") from exc
-        actualizar(cid,ids,"enviado")
+        from conciliacion_entregas import confirmar_aceptacion
+        for lid in ids:
+            confirmar_aceptacion(lambda c,l: actualizar(c,[l],"enviado"), lambda c,l: api("GET","notificaciones_enviadas",{"cliente_id":"eq."+str(c),"licitacion_id":"eq."+str(l),"select":"estado,enviado_en"}),cid,lid)
         print("SMTP aceptado y registrado para proveedor",cid,"| oportunidades:",len(ids))
     print("Lote completado. Aceptacion SMTP no equivale a lectura por destinatario.")
 
