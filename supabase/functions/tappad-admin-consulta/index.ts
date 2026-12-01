@@ -32,16 +32,26 @@ Deno.serve(async(req)=>{
  if(admins.length!==1)return reply(403,{error:"Acceso administrativo denegado"});
  const url=new URL(req.url),section=url.searchParams.get("seccion")||"identidad";
  if(section==="identidad")return reply(200,{ok:true,administrador:true});
- if(section==="resumen"){
  const count=async(table:string,filters:Record<string,string>={})=>{
  const r=await fetch(base+"/rest/v1/"+table+"?"+new URLSearchParams({select:"id",...filters}),{method:"HEAD",headers:{...headers,Prefer:"count=exact"}});
  const n=r.headers.get("content-range")?.split("/").pop();
  if(!r.ok||!n||!/^\d+$/.test(n))throw Error("Conteo fallido");
  return Number(n);
  };
+ if(section==="resumen"){
  const [clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion]=await Promise.all([
  count("clientes"),count("clientes",{activo:"eq.true"}),count("licitaciones",{fuente:"eq.ComprasMX"}),count("licitaciones",{fuente:"eq.SECOP Coahuila"}),count("notificaciones_enviadas",{estado:"eq.enviado"}),count("pagos_tappad",{estado:"eq.pagado",proveedor_cobro:"eq.mercadopago_produccion"}),count("suscripciones_tappad",{proveedor_cobro:"eq.mercadopago_produccion"})]);
  return reply(200,{ok:true,resumen:{clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion},consultado_en:new Date().toISOString()});
+ }
+ if(section==="operacion"){
+ const now=new Date().toISOString();
+ const fuentes=await Promise.all(["ComprasMX","SECOP Coahuila"].map(async fuente=>{
+ const filters={fuente:"eq."+fuente,or:"(estatus.ilike.vigente,estatus.ilike.en aclaraciones)"};
+ const [total,abiertas,sinApertura]=await Promise.all([count("licitaciones",{fuente:filters.fuente}),count("licitaciones",{...filters,fecha_apertura:"gt."+now}),count("licitaciones",{...filters,fecha_apertura:"is.null"})]);
+ return {fuente,total,abiertas,sinApertura};
+ }));
+ const [total,enviadas,procesando,otras]=await Promise.all([count("notificaciones_enviadas"),count("notificaciones_enviadas",{estado:"eq.enviado"}),count("notificaciones_enviadas",{estado:"eq.procesando"}),count("notificaciones_enviadas",{or:"(estado.not.in.(enviado,procesando),estado.is.null)"})]);
+ return reply(200,{ok:true,fuentes,alertas:{total,enviadas,procesando,otras},consultado_en:now});
  }
  if(section==="finanzas"){
  const all=async(table:string,params:Record<string,string>)=>{
@@ -93,7 +103,25 @@ Deno.serve(async(req)=>{
  if(!["produccion","prueba","todos"].includes(mode))return reply(400,{error:"Ambiente invalido"});
  if(mode!=="todos")params.proveedor_cobro="eq.mercadopago_"+mode;
  }
+ if(section==="licitaciones"){
+ const fuente=url.searchParams.get("fuente")||"todos",plazo=url.searchParams.get("plazo")||"todos";
+ if(!["todos","ComprasMX","SECOP Coahuila"].includes(fuente)||!["todos","abierto","sin_fecha"].includes(plazo))return reply(400,{error:"Filtro invalido"});
+ if(fuente!=="todos")params.fuente="eq."+fuente;
+ if(plazo!=="todos"){params.or="(estatus.ilike.vigente,estatus.ilike.en aclaraciones)";params.fecha_apertura=plazo==="abierto"?"gt."+new Date().toISOString():"is.null";}
+ params.select+=",fecha_junta_aclaraciones,fecha_fallo_programado,validacion_calendario";
+ }
+ if(section==="alertas"){
+ const estado=url.searchParams.get("estado")||"todos",cliente=url.searchParams.get("cliente")||"";
+ if(!["todos","enviado","procesando","otras"].includes(estado)|| (cliente&&!/^[1-9][0-9]{0,14}$/.test(cliente)))return reply(400,{error:"Filtro invalido"});
+ if(estado==="otras")params.or="(estado.not.in.(enviado,procesando),estado.is.null)";
+ else if(estado!=="todos")params.estado="eq."+estado;
+ if(cliente)params.cliente_id="eq."+cliente;
+ }
  const rows=await read(table,params);
+ if(section==="alertas"){
+ const ids=[...new Set(rows.slice(0,100).map((r:any)=>r.licitacion_id).filter(Boolean))];
+ if(ids.length){const refs=await read("licitaciones",{select:"id,numero_procedimiento,fuente",id:"in.("+ids.join(",")+")",limit:"100"});for(const r of rows){const ref=refs.find((x:any)=>x.id===r.licitacion_id);r.fuente=ref?.fuente??null;r.numero_procedimiento=ref?.numero_procedimiento??null;}}
+ }
  if(section==="clientes"){
  const ids=rows.slice(0,100).map((r:{id:number})=>r.id);
  if(ids.length){
