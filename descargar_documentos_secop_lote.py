@@ -3,6 +3,7 @@ Solo lectura; no modifica bases de datos ni envía correos.
 Uso: py descargar_documentos_secop_lote.py
 """
 import asyncio, json, re, urllib.request, urllib.error, hashlib, tempfile
+from email.message import Message
 from urllib.parse import urlparse
 from pathlib import Path
 from datetime import datetime
@@ -38,6 +39,30 @@ def verificar_bases_sin_sesion(url):
 
 def nombre_seguro(s):
  return re.sub(r"[^A-Za-z0-9._-]+","_",s).strip("._")[:110] or "archivo"
+
+async def recuperar_getfile(context, doc):
+ url=doc["url"]
+ p=urlparse(url)
+ if p.scheme!="https" or p.netloc!="www.sefincoahuila.gob.mx" or p.query or p.fragment or not re.fullmatch(r"/sistemas/Secop/Procedimiento/GetFile/\d+",p.path,re.I):
+  raise ValueError("URL no autorizada")
+ respuesta=await context.request.get(url,timeout=45000,max_redirects=0)
+ try:
+  if respuesta.status!=200:raise ValueError("HTTP "+str(respuesta.status))
+  datos=await respuesta.body()
+  if not datos or len(datos)>100*1024*1024:raise ValueError("Tamano no permitido")
+  if datos.startswith(b"%PDF-"):extension=".pdf"
+  elif datos.startswith(b"PK\x03\x04"):extension=".zip"
+  elif datos.startswith(bytes.fromhex("d0cf11e0")):extension=".doc"
+  elif datos.startswith(b"Rar!"):extension=".rar"
+  else:raise ValueError("Respuesta no documental")
+  m=Message()
+  m["Content-Disposition"]=respuesta.headers.get("content-disposition","")
+  nombre=m.get_filename() or ("GetFile_"+p.path.rsplit("/",1)[-1]+extension)
+  if extension==".zip" and nombre.lower().endswith(".docx"):pass
+  elif not nombre.lower().endswith(extension):nombre+=extension
+  return nombre,datos
+ finally:
+  await respuesta.dispose()
 
 async def main():
  if not ENTRADA.exists():
@@ -161,16 +186,33 @@ async def main():
      # Capturar descargas desde los enlaces ya asociados a la ficha abierta.
      urls_vistas=set()
      for doc in item["enlaces_documentos"]:
-      if not re.search(r"bases|base de procedimiento|anexos|convocatoria",doc["texto"],re.I):
+      if not re.search(r"bases|base de procedimiento|anexos|convocatoria|aclaracion|aclaraciones|acta|modificaci|adenda|diferimiento",doc["texto"],re.I):
        continue
       if doc["url"] in urls_vistas:
        continue
       urls_vistas.add(doc["url"])
       try:
-       enlace_doc=page.locator("a[href]").filter(has_text=re.compile(re.escape(doc["texto"]),re.I)).first if doc["texto"] else page.locator('a[href="'+doc["url"]+'"]').first
-       async with page.expect_download(timeout=15000) as descarga:
-        await enlace_doc.click(timeout=12000)
-       await guardar(await descarga.value)
+       nombre,datos=await recuperar_getfile(context,doc)
+       sha=hashlib.sha256(datos).hexdigest()
+       ruta=hashes.get(sha)
+       reutilizado=ruta is not None
+       if ruta is None:
+        nombre=nombre_seguro(nombre)
+        ruta=carpeta/nombre
+        i=2
+        while ruta.exists():
+         ruta=carpeta/(str(i)+"_"+nombre)
+         i+=1
+        with tempfile.NamedTemporaryFile(dir=carpeta,prefix=".secop-",delete=False) as f:
+         temporal=Path(f.name)
+         f.write(datos)
+        try:temporal.replace(ruta)
+        finally:temporal.unlink(missing_ok=True)
+        hashes[sha]=ruta
+       item.setdefault("cotejos_getfile",[]).append({"url":doc["url"],"texto":doc["texto"],"sha256":sha,"ruta":str(ruta)})
+       if not any(a["ruta"]==str(ruta) for a in item["archivos"]):
+        item["archivos"].append({"nombre":nombre,"ruta":str(ruta),"bytes":len(datos),"sha256":sha,"reutilizado":reutilizado})
+       print("  GetFile verificado:",ruta.name)
       except Exception as e:
        item["errores"].append("Enlace GetFile "+doc["texto"][:50]+": "+str(e)[:140])
      controles=await page.evaluate("""() => [...document.querySelectorAll('a,button,input[type=button]')].filter(e=>{const t=(e.innerText||e.value||e.title||'').trim();return /BASES|ANEXOS|resumen de conv/i.test(t) && e.id && e.offsetParent!==null}).map(e=>({id:e.id,texto:(e.innerText||e.value||e.title||'').trim()}))""")
