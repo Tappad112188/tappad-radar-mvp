@@ -33,7 +33,7 @@ async def main():
  hoy=datetime.now(ZoneInfo("America/Monterrey")).date()
  dias=int(os.environ.get('TAPPAD_SECOP_VENTANA_DIAS','2'))
  if not 0<=dias<=30:raise SystemExit('Ventana SECOP fuera de rango 0-30')
- inicio=hoy-timedelta(days=dias)
+ inicio=hoy-(timedelta(days=2) if dias==2 else timedelta(days=dias))
  hoy_texto=hoy.strftime("%d/%m/%Y")
  inicio_texto=inicio.strftime("%d/%m/%Y")
  reporte={"fuente":URL,"fecha_consulta":hoy.isoformat(),"fecha_inicio":inicio.isoformat(),"filtros_aplicados":False,"registros":[],"errores":[]}
