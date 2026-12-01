@@ -164,6 +164,24 @@ if ($c.UserName -ne 'tappadcons@gmail.com') { exit 22 }
         raise SystemExit("No se pudo abrir credencial Gmail DPAPI en la tarea Windows; verificar mismo usuario y archivo")
     return resultado.stdout
 
+def oportunidad_vigente(l, ahora, referencias_vigentes):
+    from validador_plazo_oficial import _fecha_apertura, ZONA_OPERATIVA
+    if str(l.get("estatus") or "").strip().casefold()!="vigente":
+        return False
+    apertura=_fecha_apertura(l.get("fecha_apertura"))
+    if apertura is not None:
+        return apertura>ahora.astimezone(ZONA_OPERATIVA)
+    return str(l.get("numero_procedimiento") or "").strip().casefold() in referencias_vigentes
+
+def referencias_actuales(ahora):
+    try:
+        lote=json.loads((ROOT/"secop_hoy_vigentes.json").read_text(encoding="utf-8-sig"))
+        if lote.get("fecha_consulta")!=ahora.date().isoformat() or lote.get("errores") or not lote.get("filtros_aplicados"):
+            return set()
+        return {str(r["documentos_referencia"]).strip().casefold() for r in lote["registros"] if str(r.get("estatus","")).strip().casefold()=="vigente"}
+    except (OSError,ValueError,KeyError,TypeError):
+        return set()
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--fecha",help="Fecha de publicacion AAAA-MM-DD; por defecto hoy")
@@ -177,9 +195,9 @@ def main():
     datetime.strptime(fecha,"%Y-%m-%d")
     lic=consultar("licitaciones",{
         "select":"id,numero_procedimiento,nombre_procedimiento,descripcion,fecha_publicacion,fecha_junta_aclaraciones,fecha_apertura,fecha_fallo_programado,validacion_calendario,fuente,estatus",
-        "fuente":"eq.SECOP Coahuila","validacion_calendario":"eq.preliminar_documental",
+        "fuente":"eq.SECOP Coahuila","estatus":"eq.vigente",
         "fecha_publicacion":"gte."+fecha+"T00:00:00",
-        "and":"(fecha_publicacion.lt."+(ahora.date()+timedelta(days=1)).isoformat()+"T00:00:00,fecha_apertura.gt."+ahora.strftime("%Y-%m-%dT%H:%M:%S")+")",
+        "and":"(fecha_publicacion.lt."+(ahora.date()+timedelta(days=1)).isoformat()+"T00:00:00)",
         "limit":"1000"})
     clientes=consultar("clientes",{"select":"id,empresa,correo,palabras_clave,activo","activo":"eq.true","limit":"1000"})
     coberturas, giros = preferencias_clientes()
@@ -187,9 +205,10 @@ def main():
     ocup={(int(x["cliente_id"]),int(x["licitacion_id"])) for x in ocupados}
     from indice_documental_secop import leer, clave as clave_documental
     indice=leer(ROOT/"documentos_secop_lote")
+    referencias_vigentes=referencias_actuales(ahora)
     tareas=[]
     for l in lic:
-        if str(l.get("estatus") or "").casefold()!="vigente":continue
+        if not oportunidad_vigente(l,ahora,referencias_vigentes):continue
         entrada=indice.get(clave_documental(l["numero_procedimiento"]))
         desc=" ".join((l.get("nombre_procedimiento") or "",l.get("descripcion") or ""))
         for c in clientes:
@@ -246,13 +265,13 @@ def main():
             print("BLOQUEADO: marca local existente",cid,lid)
             continue
         from control_notificaciones import autorizar_envio_real
-        filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,estatus,fecha_apertura,fuente,validacion_calendario"})
-        if len(filas)!=1 or filas[0].get("validacion_calendario")!="preliminar_documental" or not autorizar_envio_real({"alertas_automaticas_habilitadas":"true"},filas[0])[0]:
+        filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,numero_procedimiento,estatus,fecha_apertura,fuente,validacion_calendario"})
+        if len(filas)!=1 or not oportunidad_vigente(filas[0],datetime.now(ZoneInfo("America/Monterrey")),referencias_actuales(datetime.now(ZoneInfo("America/Monterrey")))):
             print("BLOQUEADO: vigencia documental no confirmada",cid,lid)
             continue
         entrada=leer(ROOT/"documentos_secop_lote").get(clave_documental(l["numero_procedimiento"]))
         l=dict(l)
-        if entrada and (entrada["validacion"].get("estado")!="APTO_PRELIMINAR" or str(filas[0].get("fecha_apertura",""))[:16]!=str(entrada["validacion"].get("fechas",{}).get("limite_presentacion_propuestas",""))[:16]):
+        if filas[0].get("validacion_calendario")!="preliminar_documental" or (entrada and (entrada["validacion"].get("estado")!="APTO_PRELIMINAR" or str(filas[0].get("fecha_apertura",""))[:16]!=str(entrada["validacion"].get("fechas",{}).get("limite_presentacion_propuestas",""))[:16])):
             for campo in ("fecha_junta_aclaraciones","fecha_apertura","fecha_fallo_programado"):
                 l[campo]=None
         # Reserva atomica compartida con ComprasMX. Nunca se reintenta un estado procesando/error.
