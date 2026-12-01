@@ -8,6 +8,7 @@ const sections:Record<string,[string,string,string]> = {
  alertas:["notificaciones_enviadas","id,cliente_id,licitacion_id,estado,intentos,enviado_en,actualizado_en","id.desc"],
  ciclos:["ciclos_facturacion_tappad","id,suscripcion_id,proximo_cobro_observado,estado,fuente,observado_en","id.desc"],
  activaciones:["activaciones_comerciales_tappad","id,cliente_id,suscripcion_id,pago_id,periodo_inicio,periodo_fin,estado","id.desc"],
+ incidencias:["incidencias_operativas_tappad","id,componente,tipo,detalle,detectado_en","id.desc"],
  ejecuciones:["ejecuciones_operativas_tappad","id,componente,referencia,estado,registrado_en","id.desc"],
  accesos:["acceso_comercial_tappad","cliente_id,suscripcion_id,estado,vigente_hasta","cliente_id.desc"]
 };
