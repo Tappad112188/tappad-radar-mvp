@@ -86,6 +86,8 @@ def main():
     salida={"fecha_consulta":fichas.get("fecha_consulta"),"resultados":resultados,
             "escrituras_supabase":False,"envios_habilitados":False}
     (BASE/"validacion_automatica_secop.json").write_text(json.dumps(salida,ensure_ascii=False,indent=2),encoding="utf-8")
+    from indice_documental_secop import guardar_lote
+    print("Expedientes indexados:", guardar_lote(BASE, fichas, salida))
     for x in resultados:
         print(x["referencia"],"|",x["estado"],"|","; ".join(x["errores"]) or "evidencia documental coherente")
     print("Sin cambios Supabase ni correos.")
