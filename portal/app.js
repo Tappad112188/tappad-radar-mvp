@@ -15,8 +15,26 @@ if(config){
   let recuperando=new URLSearchParams(location.hash.slice(1)).get("type")==="recovery";
   const botones=[...document.querySelectorAll("[data-plan]")];
   const bloquear=()=>botones.forEach(b=>b.disabled=true);
+  let legalDocs=[];
+  async function cargarLegal(){
+   const g=generacion;
+   el("legal").hidden=true;legalDocs=[];el("legal-agree").checked=false;
+   const {data,error}=await db.functions.invoke("tappad-servicios-legales",{method:"GET"});
+   if(g!==generacion)return;
+   el("legal").hidden=false;el("legal-docs").replaceChildren();el("legal-history").replaceChildren();
+   el("legal-accept").hidden=true;
+   if(error||!data?.ok){el("legal-status").textContent="Servicio legal no disponible.";return}
+   el("legal-status").textContent=data.ready?"Documentos vigentes":"Contratación pendiente de aprobación legal.";
+   legalDocs=data.documentos||[];
+   for(const doc of legalDocs){const d=document.createElement("details"),s=document.createElement("summary"),p=document.createElement("p");s.textContent=doc.tipo+" · "+doc.version;p.textContent=doc.contenido;p.style.whiteSpace="pre-wrap";d.append(s,p);el("legal-docs").append(d)}
+   el("legal-accept").hidden=!data.ready;
+   for(const r of data.solicitudes||[])item(el("legal-history"),"Folio "+r.id+" · "+r.tipo+" · "+r.estado);
+  }
+  el("legal-accept").onsubmit=e=>{e.preventDefault();operar(async()=>{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"aceptar",acepto:el("legal-agree").checked,versiones:legalDocs.map(({tipo,version})=>({tipo,version}))}});if(error||!data?.ok)throw Error("legal");await cargarLegal()})};
+  el("legal-request").onsubmit=e=>{e.preventDefault();const b=e.submitter;b.disabled=true;operar(async()=>{try{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"solicitud",tipo:el("legal-type").value,detalle:el("legal-detail").value}});if(error||!data?.ok)throw Error("request");el("legal-detail").value="";await cargarLegal()}finally{b.disabled=false}})};
   async function disponibilidad(){
-   bloquear();const g=generacion;
+   bloquear();return;
+   const g=generacion;
    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
    if(g!==generacion||error||!data?.ok)return;
    for(const b of botones)b.disabled=!(data.planes_habilitados?.includes(Number(b.dataset.plan))||(Number(b.dataset.plan)===1&&data.pilot_checkout_enabled));
@@ -68,7 +86,7 @@ if(config){
   async function load(user){
    const g=++generacion;
    bloquear();
-   el("onboarding").hidden=true;
+   el("onboarding").hidden=true;el("legal").hidden=true;
    el("giros").hidden=true;giros=null;el("empresa").replaceChildren();
    show("panel");el("who").textContent=user.email||"Cuenta autenticada";
    for(const id of ["companies","subscriptions","payments"])el(id).replaceChildren();
@@ -80,7 +98,7 @@ if(config){
    for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent="Empresa "+link.cliente_id;el("empresa").append(o)}
    el("giros").hidden=false;await operar(cambiarEmpresa);
    if(g!==generacion)return;
-   await disponibilidad();if(g!==generacion)return;
+   await cargarLegal();if(g!==generacion)return;await disponibilidad();if(g!==generacion)return;
    const ids=links.map(x=>x.cliente_id);
    const {data:subs,error:subError}=await db.from("suscripciones_tappad").select("id,cliente_id,estado,inicio,fin_periodo,plan_id,proveedor_cobro,renovacion_cancelada_en").in("cliente_id",ids);
    if(g!==generacion)return;
@@ -112,7 +130,7 @@ if(config){
   el("reset-form").addEventListener("submit",async e=>{e.preventDefault();const password=el("new-password").value;const {error}=await db.auth.updateUser({password});el("new-password").value="";if(error){status(error.code==="same_password"?"La nueva contraseña debe ser diferente de la anterior.":error.code==="weak_password"?"Elige una contraseña más segura.":"No fue posible establecer la contraseña. Solicita otro enlace si expiró.");return}recuperando=false;history.replaceState(null,"",location.pathname);status("Contraseña actualizada.");await refresh()});
   async function refresh(){const {data:{user},error}=await db.auth.getUser();if(error||!user){show("auth");return}if(recuperando||recovery()){show("reset");return}await load(user)}
   el("login").addEventListener("submit",async e=>{e.preventDefault();status("");const email=el("email").value.trim(),password=el("password").value;const {error}=await db.auth.signInWithPassword({email,password});el("password").value="";if(error){status("No se pudo iniciar sesión. Revisa tus credenciales.");return}await refresh()});
-  el("logout").addEventListener("click",async()=>{++generacion;bloquear();giros=null;await db.auth.signOut();el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
+  el("logout").addEventListener("click",async()=>{++generacion;bloquear();giros=null;legalDocs=[];el("legal").hidden=true;el("legal-docs").replaceChildren();el("legal-history").replaceChildren();el("legal-detail").value="";await db.auth.signOut();el("giros").hidden=true;for(const id of ["companies","subscriptions","payments","lista-giros","resultados-giros","empresa"])el(id).replaceChildren();show("auth");status("")});
   await refresh();
  }
 }
