@@ -1,0 +1,17 @@
+name: TAPPAD - recuperacion SMTP
+on:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths: ['smtp_recuperacion.py','test_smtp_recuperacion.py','motor_entrega_tappad_v2.py','entregar_alertas_secop.py','.github/workflows/tappad-recuperacion-smtp.yml']
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile motor_entrega_tappad_v2.py entregar_alertas_secop.py smtp_recuperacion.py
+      - run: python -m unittest -v test_smtp_recuperacion test_control_notificaciones test_motor_unificado
