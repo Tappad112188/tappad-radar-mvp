@@ -126,7 +126,18 @@ def actualizar(cid,lid,estado,detalle=None):
 
 def fmt(x):
     if not x:return "Fecha no disponible, verificar informacion oficial"
-    return datetime.fromisoformat(str(x).replace("Z","+00:00")).strftime("%d/%m/%Y, %H:%M")
+    try:
+        return datetime.fromisoformat(str(x).replace("Z","+00:00")).strftime("%d/%m/%Y, %H:%M")
+    except (ValueError, TypeError):
+        return "Fecha no disponible, verificar informacion oficial"
+
+def calendario_comercial(l, actual):
+    """Usar el calendario vigente registrado, sin borrar fechas por fallos de descarga local."""
+    resultado=dict(l)
+    resultado["fecha_publicacion"]=actual.get("fecha_publicacion")
+    for campo in ("fecha_junta_aclaraciones","fecha_apertura","fecha_fallo_programado"):
+        resultado[campo]=actual.get(campo) if actual.get("validacion_calendario")=="preliminar_documental" else None
+    return resultado
 
 def mensaje_html(l,hits):
     campos=[
@@ -264,15 +275,11 @@ def main():
         if marker.exists():
             print("BLOQUEADO: marca local existente",cid,lid)
             continue
-        filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,numero_procedimiento,estatus,fecha_apertura,fuente,validacion_calendario"})
+        filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,numero_procedimiento,estatus,fecha_publicacion,fecha_junta_aclaraciones,fecha_apertura,fecha_fallo_programado,fuente,validacion_calendario"})
         if len(filas)!=1 or not oportunidad_vigente(filas[0],datetime.now(ZoneInfo("America/Monterrey")),referencias_actuales(datetime.now(ZoneInfo("America/Monterrey")))):
             print("BLOQUEADO: vigencia documental no confirmada",cid,lid)
             continue
-        entrada=leer(ROOT/"documentos_secop_lote").get(clave_documental(l["numero_procedimiento"]))
-        l=dict(l)
-        if filas[0].get("validacion_calendario")!="preliminar_documental" or (entrada and (entrada["validacion"].get("estado")!="APTO_PRELIMINAR" or str(filas[0].get("fecha_apertura",""))[:16]!=str(entrada["validacion"].get("fechas",{}).get("limite_presentacion_propuestas",""))[:16])):
-            for campo in ("fecha_junta_aclaraciones","fecha_apertura","fecha_fallo_programado"):
-                l[campo]=None
+        l=calendario_comercial(l, filas[0])
         # Reserva atomica compartida con ComprasMX. Nunca se reintenta un estado procesando/error.
         reservado=api("POST","rpc/tappad_reservar_lote",datos={"p_cliente":cid,"p_licitaciones":[lid]})
         if reservado is not True:
