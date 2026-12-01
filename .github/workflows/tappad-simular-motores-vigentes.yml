@@ -1,0 +1,43 @@
+name: TAPPAD - simulacion motores vigentes
+on:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths: ['.github/workflows/tappad-simular-motores-vigentes.yml']
+permissions:
+  contents: read
+jobs:
+  simulacion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Simular sin SMTP
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+          TAPPAD_ENVIO_REAL: 'NO'
+          TAPPAD_SECOP_ENVIO_REAL: 'NO'
+          TAPPAD_PILOTO_REAL: 'SI'
+        run: |
+          python - <<'PY'
+          import generar_manifiesto_comprasmx_automatico as m
+          original=m.consulta
+          def consulta(tabla,campos,*args,**kwargs):
+              filas=original(tabla,campos,*args,**kwargs)
+              return [f for f in filas if f['id'] in (1,4)] if tabla=='clientes' else filas
+          m.consulta=consulta
+          print('VENTANA PRODUCTIVA')
+          m.construir()
+          import motor_entrega_tappad_v2 as e
+          e.main()
+          print('VENTANA AMPLIADA SOLO SIMULACION')
+          seleccionar=m.seleccionar_recientes
+          m.seleccionar_recientes=lambda filas,hoy: seleccionar(filas,hoy,30,30)
+          m.construir()
+          e.main()
+          PY
+          python entregar_alertas_secop.py
+          python entregar_alertas_secop.py --fecha 2026-11-01
