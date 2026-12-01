@@ -185,9 +185,15 @@ def main():
     coberturas, giros = preferencias_clientes()
     ocupados=consultar("notificaciones_enviadas",{"select":"cliente_id,licitacion_id,estado","limit":"10000"})
     ocup={(int(x["cliente_id"]),int(x["licitacion_id"])) for x in ocupados}
+    from indice_documental_secop import leer, clave as clave_documental
+    indice=leer(ROOT/"documentos_secop_lote")
     tareas=[]
     for l in lic:
         if str(l.get("estatus") or "").casefold()!="vigente":continue
+        entrada=indice.get(clave_documental(l["numero_procedimiento"]))
+        if entrada and entrada["validacion"].get("estado")!="APTO_PRELIMINAR":
+            print("BLOQUEADO INDICE DOCUMENTAL:",l["numero_procedimiento"])
+            continue
         desc=" ".join((l.get("nombre_procedimiento") or "",l.get("descripcion") or ""))
         for c in clientes:
             if args.prueba_controlada and (l["id"]!=2754 or c["id"]!=4):continue
@@ -246,6 +252,10 @@ def main():
         filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,estatus,fecha_apertura,fuente,validacion_calendario"})
         if len(filas)!=1 or filas[0].get("validacion_calendario")!="preliminar_documental" or not autorizar_envio_real({"alertas_automaticas_habilitadas":"true"},filas[0])[0]:
             print("BLOQUEADO: vigencia documental no confirmada",cid,lid)
+            continue
+        entrada=leer(ROOT/"documentos_secop_lote").get(clave_documental(l["numero_procedimiento"]))
+        if entrada and (entrada["validacion"].get("estado")!="APTO_PRELIMINAR" or str(filas[0].get("fecha_apertura",""))[:16]!=str(entrada["validacion"].get("fechas",{}).get("limite_presentacion_propuestas",""))[:16]):
+            print("BLOQUEADO: indice documental reciente incompatible",cid,lid)
             continue
         # Reserva atomica compartida con ComprasMX. Nunca se reintenta un estado procesando/error.
         reservado=api("POST","rpc/tappad_reservar_lote",datos={"p_cliente":cid,"p_licitaciones":[lid]})
