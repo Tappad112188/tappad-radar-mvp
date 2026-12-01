@@ -97,7 +97,17 @@ async def main():
    reporte.update({"total_reportado":total_reportado,"total_extraido":len(registros),"total_validos":len(validos),"total_unicos":len(unicos),"total_rechazados":len(rechazados),"registros":list(unicos.values()),"rechazados":rechazados,"coincide_total":total_reportado is None or len(registros)==total_reportado})
    if rechazados:reporte["errores"].append("SECOP devolvió registros que no cumplen fecha, Vigente o código")
    if not reporte["coincide_total"]:reporte["errores"].append("Total extraído no coincide con paginación")
-   print("Procedimientos recientes y Vigente:",len(unicos),"| Rechazados:",len(rechazados))
+   objetivo=os.environ.get("TAPPAD_SECOP_RECUPERAR_CUATRO","")=="SI"
+   if objetivo:
+    refs={"DGA01-LPN-CA-E058-2026","DGA01-LPN-CA-E059-2026","SIDUM-AI3-CO-E115-2026","SIDUM-AI3-CO-E116-2026"}
+    seleccion=[r for r in reporte["registros"] if r["documentos_referencia"].strip().upper() in refs]
+    encontrados={r["documentos_referencia"].strip().upper() for r in seleccion}
+    if encontrados!=refs or len(seleccion)!=4:
+     raise RuntimeError("Recuperacion incompleta o ambigua: "+str(sorted(refs-encontrados)))
+    reporte["registros"]=seleccion
+    reporte["total_unicos"]=len(seleccion)
+    reporte["recuperacion_controlada"]=True
+   print("Procedimientos seleccionados:",len(reporte["registros"]),"| Rechazados:",len(rechazados))
   except Exception as e:
    reporte["error"]=str(e)
    print("Error:",e)
