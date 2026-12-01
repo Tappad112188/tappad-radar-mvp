@@ -11,8 +11,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-sys.modules.setdefault("motor_alertas_secop", types.SimpleNamespace(
-    consultar=lambda *a, **k: [], coincide=lambda *a, **k: False, PERMITIDOS=set()))
 spec = importlib.util.spec_from_file_location(
     "entregar_alertas_secop", Path(__file__).resolve().parents[1] / "entregar_alertas_secop.py")
 mod = importlib.util.module_from_spec(spec)
