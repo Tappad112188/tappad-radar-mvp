@@ -8,6 +8,7 @@ const sections:Record<string,[string,string,string]> = {
  alertas:["notificaciones_enviadas","id,cliente_id,licitacion_id,estado,intentos,enviado_en,actualizado_en","id.desc"],
  ciclos:["ciclos_facturacion_tappad","id,suscripcion_id,proximo_cobro_observado,estado,fuente,observado_en","id.desc"],
  activaciones:["activaciones_comerciales_tappad","id,cliente_id,suscripcion_id,pago_id,periodo_inicio,periodo_fin,estado","id.desc"],
+ ejecuciones:["ejecuciones_operativas_tappad","id,componente,referencia,estado,registrado_en","id.desc"],
  accesos:["acceso_comercial_tappad","cliente_id,suscripcion_id,estado,vigente_hasta","cliente_id.desc"]
 };
 Deno.serve(async(req)=>{
@@ -42,6 +43,16 @@ Deno.serve(async(req)=>{
  const [clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion]=await Promise.all([
  count("clientes"),count("clientes",{activo:"eq.true"}),count("licitaciones",{fuente:"eq.ComprasMX"}),count("licitaciones",{fuente:"eq.SECOP Coahuila"}),count("notificaciones_enviadas",{estado:"eq.enviado"}),count("pagos_tappad",{estado:"eq.pagado",proveedor_cobro:"eq.mercadopago_produccion"}),count("suscripciones_tappad",{proveedor_cobro:"eq.mercadopago_produccion"})]);
  return reply(200,{ok:true,resumen:{clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion},consultado_en:new Date().toISOString()});
+ }
+ if(section==="monitoreo"){
+ const now=Date.now();
+ const componentes=await Promise.all(["ComprasMX","SECOP Coahuila","Conciliador Mercado Pago"].map(async componente=>{
+ const filter={componente:"eq."+componente,select:"referencia,estado,registrado_en",order:"registrado_en.desc,id.desc",limit:"1"};
+ const [last,success]=await Promise.all([read("ejecuciones_operativas_tappad",filter),read("ejecuciones_operativas_tappad",{...filter,estado:"eq.exitoso"})]);
+ const ultimo=last[0]??null,exito=success[0]??null;
+ return {componente,ultimo,exito,estado:!ultimo?"sin_telemetria":ultimo.estado==="fallido"||ultimo.estado==="cancelado"?"incidencia":ultimo.estado==="iniciado"?"en_proceso":now-Date.parse(ultimo.registrado_en)>15*3600000?"desactualizado":"registro_reciente"};
+ }));
+ return reply(200,{ok:true,componentes,consultado_en:new Date(now).toISOString()});
  }
  if(section==="operacion"){
  const now=new Date().toISOString();
