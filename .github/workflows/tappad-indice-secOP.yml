@@ -1,0 +1,20 @@
+name: TAPPAD - indice documental SECOP
+on:
+  workflow_dispatch:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths:
+      - '**indice*secop*'
+      - 'documentos_entrega_secop.py'
+      - 'validar_calendarios_secop_automatico.py'
+      - '.github/workflows/tappad-indice-secOP.yml'
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile indice_documental_secop.py documentos_entrega_secop.py validar_calendarios_secop_automatico.py extractor_secop_hoy_vigentes.py
+      - run: python -m unittest -v test_indice_documental_secop test_cierre_entregas
