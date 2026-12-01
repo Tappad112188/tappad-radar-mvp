@@ -1,0 +1,26 @@
+name: TAPPAD - supervisor de incidencias
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tappad-supervisor-incidencias
+  cancel-in-progress: false
+jobs:
+  supervisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f5da647af7c90313249c5b4841b12e08346e848
+          persist-credentials: false
+      - name: Detectar incidencias y registrar novedades
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+        run: |
+          set -o pipefail
+          python supervisar_incidencias_operativas.py | tee -a "$GITHUB_STEP_SUMMARY"
