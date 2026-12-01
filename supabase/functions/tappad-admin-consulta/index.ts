@@ -104,6 +104,7 @@ Deno.serve(async(req)=>{
  read("acceso_comercial_tappad",{select:"estado,origen,vigente_hasta",cliente_id:filter,limit:"1000"}),
  read("clientes_giros",{select:"giro_id",cliente_id:filter,limit:"1000"})]);
  const catalogo=girosClasicos.length?await read("giros_comerciales",{select:"id,nombre,activo",id:"in.("+girosClasicos.map((x:any)=>x.giro_id).join(",")+")",limit:"1000"}):[];
+ const plans=await read("planes_tappad",{select:"id,nombre",limit:"1000"});for(const s of suscripciones)s.plan_id=plans.find((p:any)=>p.id===s.plan_id)?.nombre??s.plan_id;
  return reply(200,{ok:true,cliente:cliente[0],giros,cobertura,suscripciones,acceso,girosClasicos:catalogo});
  }
  if(!Object.hasOwn(sections,section))return reply(400,{error:"Seccion no permitida"});
@@ -125,6 +126,12 @@ Deno.serve(async(req)=>{
  if(!["produccion","prueba","todos"].includes(mode))return reply(400,{error:"Ambiente invalido"});
  if(mode!=="todos")params.proveedor_cobro="eq.mercadopago_"+mode;
  }
+ if(["ciclos","activaciones"].includes(section)){
+ const mode=url.searchParams.get("ambiente")||"produccion";
+ if(!["produccion","prueba","todos"].includes(mode))return reply(400,{error:"Ambiente invalido"});
+ params.select+=",suscripciones_tappad!inner(proveedor_cobro)";
+ if(mode!=="todos")params["suscripciones_tappad.proveedor_cobro"]="eq.mercadopago_"+mode;
+ }
  if(section==="licitaciones"){
  const fuente=url.searchParams.get("fuente")||"todos",plazo=url.searchParams.get("plazo")||"todos";
  if(!["todos","ComprasMX","SECOP Coahuila"].includes(fuente)||!["todos","abierto","sin_fecha"].includes(plazo))return reply(400,{error:"Filtro invalido"});
@@ -141,6 +148,9 @@ Deno.serve(async(req)=>{
  }
  if(section==="ejecuciones")params.referencia="not.like.prueba-tecnica:*";
  const rows=await read(table,params);
+ if(["ciclos","activaciones"].includes(section))for(const r of rows){r.proveedor_cobro=r.suscripciones_tappad?.proveedor_cobro??null;delete r.suscripciones_tappad;}
+ if(section==="suscripciones"){const plans=await read("planes_tappad",{select:"id,nombre",limit:"1000"});for(const r of rows)r.plan_id=plans.find((p:any)=>p.id===r.plan_id)?.nombre??r.plan_id;}
+ 
  if(section==="alertas"){
  const ids=[...new Set(rows.slice(0,100).map((r:any)=>r.licitacion_id).filter(Boolean))];
  if(ids.length){const refs=await read("licitaciones",{select:"id,numero_procedimiento,fuente",id:"in.("+ids.join(",")+")",limit:"100"});for(const r of rows){const ref=refs.find((x:any)=>x.id===r.licitacion_id);r.fuente=ref?.fuente??null;r.numero_procedimiento=ref?.numero_procedimiento??null;}}
