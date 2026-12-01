@@ -1,0 +1,40 @@
+name: TAPPAD - telemetria de procesos en nube
+on:
+  workflow_run:
+    workflows:
+      - TAPPAD Radar - importacion programada ComprasMX
+      - Conciliacion automatica piloto
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  registrar:
+    if: ${{ github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1161a0e744891d0608dd2d0a89a1233aade9ee8f
+          persist-credentials: false
+      - name: Registrar resultado sin ejecutar procesos comerciales
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          python - <<'PY'
+          import os
+          from registrar_ejecucion_operativa import registrar
+          names={"TAPPAD Radar - importacion programada ComprasMX":"ComprasMX","Conciliacion automatica piloto":"Conciliador Mercado Pago"}
+          component=names[os.environ["WORKFLOW_NAME"]]
+          state={"success":"exitoso","cancelled":"cancelado"}.get(os.environ["CONCLUSION"],"fallido")
+          try:
+              registrar(component,"github:"+os.environ["RUN_ID"]+":"+os.environ["RUN_ATTEMPT"],state)
+          except Exception:
+              raise SystemExit("No fue posible registrar resultado operativo")
+          print("Resultado operativo registrado")
+          PY
