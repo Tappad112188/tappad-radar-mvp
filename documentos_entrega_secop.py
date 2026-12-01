@@ -7,8 +7,15 @@ MAX_BYTES=18*1024*1024
 def seleccionar(base, procedimiento):
     base=Path(base).resolve()
     try:
-        fichas=json.loads((base/"fichas_comerciales_secop.json").read_text(encoding="utf-8-sig"))
-        validacion=json.loads((base/"validacion_automatica_secop.json").read_text(encoding="utf-8-sig"))
+        from indice_documental_secop import leer, clave
+        entrada=leer(base).get(clave(procedimiento["numero_procedimiento"]))
+        if entrada is not None:
+            if entrada["validacion"].get("estado")!="APTO_PRELIMINAR":return []
+            fichas={"fecha_consulta":entrada["fecha_consulta"],"fichas":[entrada["ficha"]]}
+            validacion={"fecha_consulta":entrada["fecha_consulta"],"resultados":[entrada["validacion"]]}
+        else:
+            fichas=json.loads((base/"fichas_comerciales_secop.json").read_text(encoding="utf-8-sig"))
+            validacion=json.loads((base/"validacion_automatica_secop.json").read_text(encoding="utf-8-sig"))
         if fichas.get("fecha_consulta")!=validacion.get("fecha_consulta"):
             return []
         ref=str(procedimiento["numero_procedimiento"]).strip().casefold()
