@@ -30,6 +30,17 @@ Deno.serve(async(req)=>{
  if(admins.length!==1)return reply(403,{error:"Acceso administrativo denegado"});
  const url=new URL(req.url),section=url.searchParams.get("seccion")||"identidad";
  if(section==="identidad")return reply(200,{ok:true,administrador:true});
+ if(section==="resumen"){
+ const count=async(table:string,filters:Record<string,string>={})=>{
+ const r=await fetch(base+"/rest/v1/"+table+"?"+new URLSearchParams({select:"id",...filters}),{method:"HEAD",headers:{...headers,Prefer:"count=exact"}});
+ const n=r.headers.get("content-range")?.split("/").pop();
+ if(!r.ok||!n||!/^\d+$/.test(n))throw Error("Conteo fallido");
+ return Number(n);
+ };
+ const [clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion]=await Promise.all([
+ count("clientes"),count("clientes",{activo:"eq.true"}),count("licitaciones",{fuente:"eq.ComprasMX"}),count("licitaciones",{fuente:"eq.SECOP Coahuila"}),count("notificaciones_enviadas",{estado:"eq.enviado"}),count("pagos_tappad",{estado:"eq.pagado",proveedor_cobro:"eq.mercadopago_produccion"}),count("suscripciones_tappad",{proveedor_cobro:"eq.mercadopago_produccion"})]);
+ return reply(200,{ok:true,resumen:{clientes,activos,comprasmx,secop,alertas,pagosProduccion,suscripcionesProduccion},consultado_en:new Date().toISOString()});
+ }
  if(!Object.hasOwn(sections,section))return reply(400,{error:"Seccion no permitida"});
  const offset=Number(url.searchParams.get("offset")||0);
  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return reply(400,{error:"Paginacion invalida"});
