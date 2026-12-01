@@ -1,0 +1,46 @@
+name: TAPPAD - prueba aislada de aviso administrativo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tappad-prueba-aviso-administrativo
+  cancel-in-progress: false
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5a0a2cdaf493c906824c795330c680e78d0af078
+          persist-credentials: false
+      - name: Pruebas de supervisor y reserva
+        run: python -m unittest -v test_monitoreo_operativo
+      - name: Enviar un aviso de prueba al administrador
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os,ssl,smtplib
+          from datetime import datetime,timezone
+          from enviar_avisos_administrativos import deliver,DEST
+          if os.environ["SMTP_USER"].strip().lower()!=DEST:
+              raise SystemExit("Remitente no autorizado")
+          records={}
+          def call(table,query,body,method=None):
+              if method=="PATCH":
+                  records.update(body)
+                  return [records]
+              if records: return []
+              records.update(body)
+              return [records]
+          i=dict(id=int(os.environ["GITHUB_RUN_ID"]),componente="PRUEBA TECNICA",tipo="simulacion",detalle="Aviso administrativo de prueba. No existe una incidencia real. No se requiere accion.",detectado_en=datetime.now(timezone.utc).isoformat())
+          with smtplib.SMTP_SSL("smtp.gmail.com",465,timeout=25,context=ssl.create_default_context()) as smtp:
+              smtp.login(DEST,os.environ["SMTP_APP_PASSWORD"])
+              assert deliver(i,smtp,call)
+              assert not deliver(i,smtp,call)
+              assert records["estado"]=="enviado"
+          print("SMTP aceptado; segundo intento bloqueado en reserva simulada. Sin escrituras en Supabase.")
+          PY
