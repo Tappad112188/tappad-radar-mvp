@@ -27,13 +27,16 @@ jobs:
       - name: Obtener correccion acotada de deteccion
         uses: actions/checkout@v4
         with:
-          ref: ece61d2351721445f521fc46b98fdf429ea59445
+          ref: c5d0e4a15b680436e9d377374167c18928877a97
           path: correccion-deteccion
           persist-credentials: false
       - name: Aplicar solo manifiesto corregido y sus pruebas
         run: |
           cp correccion-deteccion/generar_manifiesto_comprasmx_automatico.py ./generar_manifiesto_comprasmx_automatico.py
           cp correccion-deteccion/tests/test_seleccion_recientes_comprasmx.py ./tests/test_seleccion_recientes_comprasmx.py
+          for archivo in motor_coincidencias.py motor_entrega_tappad_v2.py entregar_alertas_secop.py motor_alertas_secop.py smtp_recuperacion.py conciliacion_entregas.py documentos_entrega_secop.py test_cierre_entregas.py test_smtp_recuperacion.py test_motor_unificado.py; do
+            cp "correccion-deteccion/$archivo" "./$archivo"
+          done
           rm -rf correccion-deteccion
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -43,6 +46,8 @@ jobs:
         run: python -m pip install 'supabase>=2,<3'
       - name: Probar seleccion de novedades
         run: python -m unittest discover -s tests -p test_seleccion_recientes_comprasmx.py -v
+      - name: Validar motor actualizado antes de importar
+        run: python -m unittest -v test_cierre_entregas test_smtp_recuperacion test_motor_unificado
       - name: Verificar secretos y remitente autorizado
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
