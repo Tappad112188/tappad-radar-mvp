@@ -1,4 +1,4 @@
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"GET, OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:cors});
 const sections:Record<string,[string,string,string]> = {
  clientes:["clientes","id,empresa,correo,activo,fecha_registro,estado","id.desc"],
@@ -8,13 +8,15 @@ const sections:Record<string,[string,string,string]> = {
  alertas:["notificaciones_enviadas","id,cliente_id,licitacion_id,estado,intentos,enviado_en,actualizado_en","id.desc"],
  ciclos:["ciclos_facturacion_tappad","id,suscripcion_id,proximo_cobro_observado,estado,fuente,observado_en","id.desc"],
  activaciones:["activaciones_comerciales_tappad","id,cliente_id,suscripcion_id,pago_id,periodo_inicio,periodo_fin,estado","id.desc"],
- incidencias:["incidencias_operativas_tappad","id,componente,tipo,detalle,detectado_en","id.desc"],
+ incidencias:["incidencias_operativas_tappad","id,componente,tipo,detalle,detectado_en,estado_gestion,recuperado_en,evidencia_recuperacion","id.desc"],
+ auditoria:["auditoria_administrativa_tappad","id,incidencia_id,actor,accion,motivo,anterior,nuevo,creado_en","id.desc"],
+ avisos_admin:["avisos_administrativos_tappad","incidencia_id,estado,reservado_en,enviado_en","incidencia_id.desc"],
  ejecuciones:["ejecuciones_operativas_tappad","id,componente,referencia,estado,registrado_en","id.desc"],
  accesos:["acceso_comercial_tappad","cliente_id,suscripcion_id,estado,vigente_hasta","cliente_id.desc"]
 };
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
- if(req.method!=="GET")return reply(405,{error:"Metodo no permitido"});
+ if(req.method!=="GET"&&req.method!=="POST")return reply(405,{error:"Metodo no permitido"});
  const token=req.headers.get("Authorization");
  if(!token||!/^Bearer [^ ]+$/.test(token))return reply(401,{error:"Sesion requerida"});
  try{
@@ -33,6 +35,14 @@ Deno.serve(async(req)=>{
  const admins=await read("administradores_tappad",{select:"usuario_id",usuario_id:"eq."+identity.id,habilitado:"eq.true",limit:"2"});
  if(admins.length!==1)return reply(403,{error:"Acceso administrativo denegado"});
  const url=new URL(req.url),section=url.searchParams.get("seccion")||"identidad";
+ if(req.method==="POST"){
+ if(section!=="gestionar_incidencia")return reply(405,{error:"Accion no permitida"});
+ const b=await req.json();
+ if(!Number.isSafeInteger(b.id)||b.id<=0||!["en_revision","resuelta"].includes(b.estado)||typeof b.motivo!=="string"||!b.motivo.trim()||b.motivo.length>1000)return reply(400,{error:"Datos invalidos"});
+ const r=await fetch(base+"/rest/v1/rpc/tappad_gestionar_incidencia",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({p_id:b.id,p_actor:identity.id,p_estado:b.estado,p_motivo:b.motivo})});
+ if(!r.ok)return reply(409,{error:"No se pudo aplicar la transicion"});
+ return reply(200,{ok:true});
+ }
  if(section==="identidad")return reply(200,{ok:true,administrador:true});
  const count=async(table:string,filters:Record<string,string>={})=>{
  const r=await fetch(base+"/rest/v1/"+table+"?"+new URLSearchParams({select:"id",...filters}),{method:"HEAD",headers:{...headers,Prefer:"count=exact"}});
