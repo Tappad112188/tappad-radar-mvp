@@ -264,7 +264,6 @@ def main():
         if marker.exists():
             print("BLOQUEADO: marca local existente",cid,lid)
             continue
-        from control_notificaciones import autorizar_envio_real
         filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,numero_procedimiento,estatus,fecha_apertura,fuente,validacion_calendario"})
         if len(filas)!=1 or not oportunidad_vigente(filas[0],datetime.now(ZoneInfo("America/Monterrey")),referencias_actuales(datetime.now(ZoneInfo("America/Monterrey")))):
             print("BLOQUEADO: vigencia documental no confirmada",cid,lid)
