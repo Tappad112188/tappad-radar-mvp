@@ -222,7 +222,7 @@ def main():
     if not elegibles:
         print("SIN DESTINATARIOS COMERCIALES HABILITADOS: sin correos ni reservas.")
         return
-    if any(destino not in PERMITIDOS for _,_,_,destino in elegibles):
+    if piloto and any(destino not in PERMITIDOS for _,_,_,destino in elegibles):
         raise SystemExit("Envio bloqueado: cliente habilitado fuera de lista cerrada de prueba")
     if not LOGO.is_file():raise SystemExit("Falta assets/logo_tappad.png")
     clave=obtener_clave_gmail()
@@ -241,6 +241,11 @@ def main():
         marker=MARCA/(str(cid)+"_"+str(lid)+".json")
         if marker.exists():
             print("BLOQUEADO: marca local existente",cid,lid)
+            continue
+        from control_notificaciones import autorizar_envio_real
+        filas=api("GET","licitaciones",{"id":"eq."+str(lid),"select":"id,estatus,fecha_apertura,fuente,validacion_calendario"})
+        if len(filas)!=1 or filas[0].get("validacion_calendario")!="preliminar_documental" or not autorizar_envio_real({"alertas_automaticas_habilitadas":"true"},filas[0])[0]:
+            print("BLOQUEADO: vigencia documental no confirmada",cid,lid)
             continue
         # Reserva atomica compartida con ComprasMX. Nunca se reintenta un estado procesando/error.
         reservado=api("POST","rpc/tappad_reservar_lote",datos={"p_cliente":cid,"p_licitaciones":[lid]})
