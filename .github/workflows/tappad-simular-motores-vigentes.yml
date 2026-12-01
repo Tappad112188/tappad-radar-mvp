@@ -2,7 +2,7 @@ name: TAPPAD - simulacion motores vigentes
 on:
   push:
     branches: [desarrollo-registro-proveedores]
-    paths: ['.github/workflows/tappad-simular-motores-vigentes.yml']
+    paths: ['.github/workflows/tappad-simular-motores-vigentes.yml','generar_manifiesto_comprasmx_automatico.py']
 permissions:
   contents: read
 jobs:
