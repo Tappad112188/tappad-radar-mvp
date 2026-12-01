@@ -1,0 +1,23 @@
+name: TAPPAD - pruebas motor unificado
+on:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths:
+      - '.github/workflows/tappad-validar-motor-unificado.yml'
+      - 'test_motor_unificado.py'
+      - 'motor_coincidencias.py'
+      - 'motor_alertas_secop.py'
+      - 'entregar_alertas_secop.py'
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile motor_coincidencias.py motor_alertas_secop.py entregar_alertas_secop.py
+      - run: python -m unittest -v test_motor_coincidencias test_motor_unificado
