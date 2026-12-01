@@ -15,8 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5f5da647af7c90313249c5b4841b12e08346e848
+          ref: 5a0a2cdaf493c906824c795330c680e78d0af078
           persist-credentials: false
+      - name: Validar supervisor y avisos sin correo real
+        run: python -m unittest -v test_monitoreo_operativo
       - name: Detectar incidencias y registrar novedades
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -24,3 +26,10 @@ jobs:
         run: |
           set -o pipefail
           python supervisar_incidencias_operativas.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Enviar avisos administrativos pendientes
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+        run: python enviar_avisos_administrativos.py
