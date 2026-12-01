@@ -191,9 +191,6 @@ def main():
     for l in lic:
         if str(l.get("estatus") or "").casefold()!="vigente":continue
         entrada=indice.get(clave_documental(l["numero_procedimiento"]))
-        if entrada and entrada["validacion"].get("estado")!="APTO_PRELIMINAR":
-            print("BLOQUEADO INDICE DOCUMENTAL:",l["numero_procedimiento"])
-            continue
         desc=" ".join((l.get("nombre_procedimiento") or "",l.get("descripcion") or ""))
         for c in clientes:
             if args.prueba_controlada and (l["id"]!=2754 or c["id"]!=4):continue
@@ -254,18 +251,18 @@ def main():
             print("BLOQUEADO: vigencia documental no confirmada",cid,lid)
             continue
         entrada=leer(ROOT/"documentos_secop_lote").get(clave_documental(l["numero_procedimiento"]))
+        l=dict(l)
         if entrada and (entrada["validacion"].get("estado")!="APTO_PRELIMINAR" or str(filas[0].get("fecha_apertura",""))[:16]!=str(entrada["validacion"].get("fechas",{}).get("limite_presentacion_propuestas",""))[:16]):
-            print("BLOQUEADO: indice documental reciente incompatible",cid,lid)
-            continue
+            for campo in ("fecha_junta_aclaraciones","fecha_apertura","fecha_fallo_programado"):
+                l[campo]=None
         # Reserva atomica compartida con ComprasMX. Nunca se reintenta un estado procesando/error.
         reservado=api("POST","rpc/tappad_reservar_lote",datos={"p_cliente":cid,"p_licitaciones":[lid]})
         if reservado is not True:
             print("RESERVA NO AUTORIZADA:",cid,lid)
             continue
-        from documentos_entrega_secop import seleccionar, PORTAL
-        adjuntos=seleccionar(ROOT/"documentos_secop_lote",l)
+        PORTAL="https://www.sefincoahuila.gob.mx/sistemas/Secop/Convocatoria"
         cuerpo,plano=mensaje_html(l,hits)
-        aviso=("Bases verificadas adjuntas. Consulte modificaciones posteriores." if adjuntos else "Bases no adjuntas: consulte el portal oficial por número de procedimiento.")
+        aviso="Consulte el procedimiento por su numero en el portal oficial; confirme fechas y modificaciones vigentes."
         cuerpo=cuerpo.replace("</body>","<p>"+html.escape(aviso)+" <a href=\""+PORTAL+"\">Portal oficial SECOP</a></p></body>")
         plano+="\n"+aviso+" "+PORTAL
         mensaje=EmailMessage()
@@ -275,8 +272,6 @@ def main():
         mensaje.set_content(plano+"\n\nFechas preliminares; verificar modificaciones oficiales.")
         mensaje.add_alternative(cuerpo,subtype="html")
         mensaje.get_payload()[-1].add_related(LOGO.read_bytes(),maintype="image",subtype="png",cid="<tappad-logo>",filename="logo_tappad.png",disposition="inline")
-        for nombre,contenido in adjuntos:
-            mensaje.add_attachment(contenido,maintype="application",subtype="octet-stream",filename=nombre)
         try:
             from smtp_recuperacion import conectar_seguro
             with conectar_seguro(lambda: smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=40), lambda smtp: smtp.login(REMITENTE,clave)) as smtp:
