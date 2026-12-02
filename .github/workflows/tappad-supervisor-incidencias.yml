@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5a0a2cdaf493c906824c795330c680e78d0af078
+          ref: 9f5503915729475656afc4d2ccd37f3d8a74e6d0
           persist-credentials: false
       - name: Validar supervisor y avisos sin correo real
         run: python -m unittest -v test_monitoreo_operativo
