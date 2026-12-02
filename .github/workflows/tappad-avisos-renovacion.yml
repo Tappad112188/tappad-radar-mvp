@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6ae430340d3caa1b0210d208f9c94f9b12af6471
+          ref: 7427655b169720623fefce2a86d4acf1d49a9167
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -46,3 +46,21 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
         run: python avisos_renovacion_tappad.py --aplicar
+      - name: Avisar incidencia de renovaciones
+        if: failure()
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os, smtplib, ssl
+          from email.message import EmailMessage
+          msg=EmailMessage()
+          msg["From"]=os.environ["SMTP_USER"]
+          msg["To"]="tappadcons@gmail.com"
+          msg["Subject"]="TAPPAD Radar | Incidencia en renovaciones"
+          msg.set_content("Revisar ejecución de renovaciones por error, aviso tardío o entrega incierta: https://github.com/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+os.environ["GITHUB_RUN_ID"])
+          with smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=20) as s:
+              s.login(os.environ["SMTP_USER"],os.environ["SMTP_APP_PASSWORD"])
+              if s.send_message(msg): raise RuntimeError("Aviso administrativo rechazado")
+          PY
