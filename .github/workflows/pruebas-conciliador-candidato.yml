@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [desarrollo-registro-proveedores]
-    paths: ['.github/workflows/pruebas-conciliador-candidato.yml']
+    paths: ['.github/workflows/pruebas-conciliador-candidato.yml', 'supabase/conciliador-candidato/**']
 permissions:
   contents: read
 jobs:
