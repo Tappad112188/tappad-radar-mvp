@@ -36,7 +36,7 @@ jobs:
           backup_dir="$(mktemp -d)"
           trap 'rm -rf "$backup_dir"' EXIT
           # No registrar DSN, contraseñas ni contenido del volcado.
-          docker run --rm --network host -e TAPPAD_POSTGRES_DSN -e PGCONNECT_TIMEOUT postgres:17 sh -c 'exec pg_dump --dbname="$TAPPAD_POSTGRES_DSN" --format=custom --no-owner --no-acl --schema=public --schema=tappad_internal --enable-row-security --inserts' > "$backup_dir/backup.dump"
+          docker run --rm --network host -e TAPPAD_POSTGRES_DSN -e PGCONNECT_TIMEOUT postgres:17 sh -c 'exec pg_dump --dbname="$TAPPAD_POSTGRES_DSN" --format=custom --no-owner --no-acl --schema=public --schema=tappad_internal --schema=tappad_monitor_privado --enable-row-security --inserts' > "$backup_dir/backup.dump"
           test -s "$backup_dir/backup.dump"
           docker run --rm -i postgres:17 pg_restore --list < "$backup_dir/backup.dump" > "$backup_dir/objetos.txt"
           test -s "$backup_dir/objetos.txt"
@@ -54,6 +54,10 @@ jobs:
           CREATE ROLE service_role NOLOGIN;
           CREATE ROLE tappad_activador_privado NOLOGIN;
           CREATE ROLE tappad_backup_reader NOLOGIN;
+          CREATE ROLE tappad_login_activacion NOLOGIN;
+          CREATE ROLE tappad_login_edge NOLOGIN;
+          CREATE ROLE tappad_login_reversion NOLOGIN;
+          CREATE ROLE tappad_reversion_privada NOLOGIN;
           CREATE SCHEMA auth;
           CREATE TABLE auth.users (id uuid PRIMARY KEY);
           CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -70,12 +74,20 @@ jobs:
           INSERT INTO auth.users(id)
           SELECT usuario_id FROM public.usuarios_clientes_tappad
           UNION SELECT usuario_id FROM public.administradores_tappad
+          UNION SELECT usuario_id FROM public.consentimientos_legales_tappad
+          UNION SELECT usuario_id FROM public.consentimientos_recurrentes_tappad
+          UNION SELECT usuario_id FROM public.solicitudes_legales_tappad
           ON CONFLICT DO NOTHING;
           SQL
           restore_section post-data
           local_sql --tuples-only --command="SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'" > "$backup_dir/resultado.txt"
-          test "$(tr -d '[:space:]' < "$backup_dir/resultado.txt")" = 21
-          echo 'RESTAURACION_PARCIAL_APLICACION_CON_AUTH_SIMULADO_VALIDADA; NO ES RESPALDO INTEGRAL NI COPIA RETENIDA'
+          # Comparar inventario de tablas del propio archivo con la restauracion.
+          awk '$4 == "TABLE" && $5 != "DATA" && ($5 == "public" || $5 == "tappad_internal" || $5 == "tappad_monitor_privado") {print $5 "." $6}' "$backup_dir/objetos.txt" | LC_ALL=C sort > "$backup_dir/tablas-esperadas.txt"
+          local_sql --tuples-only --no-align --command="SELECT table_schema||'.'||table_name FROM information_schema.tables WHERE table_schema IN ('public','tappad_internal','tappad_monitor_privado') AND table_type='BASE TABLE'" | LC_ALL=C sort > "$backup_dir/tablas-restauradas.txt"
+          test -s "$backup_dir/tablas-esperadas.txt"
+          cmp -s "$backup_dir/tablas-esperadas.txt" "$backup_dir/tablas-restauradas.txt"
+          grep -qx 'tappad_monitor_privado.solicitudes_cron' "$backup_dir/tablas-restauradas.txt"
+          echo 'RESTAURACION_PARCIAL_APLICACION_CON_AUTH_SIMULADO_VALIDADA; NO ES RESPALDO INTEGRAL'
           # Cifrar antes de conservar cualquier dato fuera del directorio temporal.
           export GNUPGHOME="$backup_dir/gnupg"
           mkdir -m 700 "$GNUPGHOME"
