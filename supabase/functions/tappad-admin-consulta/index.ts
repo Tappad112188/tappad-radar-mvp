@@ -42,6 +42,13 @@ Deno.serve(async(req)=>{
  if(admins.length!==1)return reply(403,{error:"Acceso administrativo denegado"});
  const url=new URL(req.url),section=url.searchParams.get("seccion")||"identidad";
  if(req.method==="POST"){
+ if(section==="gestionar_solicitud"){
+ const b=await req.json();
+ if(!Number.isSafeInteger(b.id)||b.id<1||!["en_revision","atendida"].includes(b.estado)||typeof b.motivo!=="string"||!b.motivo.trim()||b.motivo.length>1000)return reply(400,{error:"Datos invalidos"});
+ const r=await fetch(base+"/rest/v1/rpc/tappad_gestionar_solicitud_legal",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({p_id:b.id,p_actor:identity.id,p_estado:b.estado,p_motivo:b.motivo})});
+ if(!r.ok)return reply(409,{error:"Transicion no aplicada"});
+ return reply(200,{ok:true});
+ }
  if(section!=="gestionar_incidencia")return reply(405,{error:"Accion no permitida"});
  const b=await req.json();
  if(!Number.isSafeInteger(b.id)||b.id<=0||!["en_revision","resuelta"].includes(b.estado)||typeof b.motivo!=="string"||!b.motivo.trim()||b.motivo.length>1000)return reply(400,{error:"Datos invalidos"});
