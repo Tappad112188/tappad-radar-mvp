@@ -36,9 +36,10 @@ Deno.serve(async(req)=>{
  const escritura=Deno.env.get("TAPPAD_EDGE_ESCRITURA_DEFINITIVA")==="SI";
  const cursor=await sql.begin(async tx=>{await tx`set local role tappad_activador_privado`;const [c]=await tx`select ultimo_id::text,version::text from tappad_internal.cursor_conciliacion where id`;if(!c)throw Error("cursor");return c;});
  let version=BigInt(cursor.version);
- const candidatos=await seleccionarLote(async(desde,limite)=>await sql.begin(async tx=>{
+ type FilaSuscripcion={id:string;cliente_id:string;plan_id:string;referencia_externa:string;periodicidad:string;precio_mxn:string;idempotency_key:string};
+ const candidatos=await seleccionarLote<FilaSuscripcion>(async(desde,limite)=>await sql.begin(async tx=>{
  await tx`set local role tappad_activador_privado`;
- return await tx`select s.id::text as id,s.cliente_id,s.plan_id,s.referencia_externa,pl.periodicidad,pl.precio_mxn,i.idempotency_key from public.suscripciones_tappad s join public.planes_tappad pl on pl.id=s.plan_id join public.mercadopago_intentos_contratacion_tappad i on i.suscripcion_id=s.id and i.mercadopago_preapproval_id=s.referencia_externa where s.proveedor_cobro='mercadopago_produccion' and i.entorno='produccion' and i.estado='creado' and s.id>${desde}::bigint order by s.id limit ${limite}` as any;
+ return await tx<FilaSuscripcion[]>`select s.id::text as id,s.cliente_id::text,s.plan_id::text,s.referencia_externa,pl.periodicidad,pl.precio_mxn::text,i.idempotency_key::text from public.suscripciones_tappad s join public.planes_tappad pl on pl.id=s.plan_id join public.mercadopago_intentos_contratacion_tappad i on i.suscripcion_id=s.id and i.mercadopago_preapproval_id=s.referencia_externa where s.proveedor_cobro='mercadopago_produccion' and i.entorno='produccion' and i.estado='creado' and s.id>${desde}::bigint order by s.id limit ${limite}`;
  }),cursor.ultimo_id,10);
  const resultados=[];
  for(const fila of candidatos){
