@@ -47,3 +47,34 @@ jobs:
           assert "auditoria_legal" in Path("docs/panel-administrativo.html").read_text()
           print("CONTROLES_PUNTO7_OK")
           PY
+      - name: Probar motor real con servicios simulados
+        run: |
+          python - <<'PY'
+          import avisos_renovacion_tappad as m
+          import os
+          from datetime import datetime,timezone,timedelta
+          from unittest.mock import patch
+          now=datetime.now(timezone.utc)
+          for k in ("TAPPAD_SUPABASE_URL","TAPPAD_SUPABASE_SERVICE_ROLE_KEY","TAPPAD_MERCADOPAGO_PROD_ACCESS_TOKEN","TAPPAD_MERCADOPAGO_SELLER_ID","SMTP_USER","SMTP_APP_PASSWORD"): os.environ[k]="1"
+          os.environ["TAPPAD_SUPABASE_URL"]="https://mock.invalid"
+          os.environ["SMTP_USER"]="mock@example.invalid"
+          for days,expected in [(3,1),(7,0)]:
+              remote=dict(id="abc",collector_id="1",external_reference="ref",status="authorized",next_payment_date=(now+timedelta(days=days)).isoformat(),auto_recurring=dict(transaction_amount=449,currency_id="MXN",frequency_type="months",frequency=1))
+              def fake(url,headers,method="GET",data=None):
+                  assert method=="GET"
+                  if "/users/me" in url:return dict(id="1",site_id="MLM")
+                  if "/preapproval/" in url:return remote
+                  if "/suscripciones_tappad?" in url:return [dict(id=1,cliente_id=1,plan_id=1,referencia_externa="abc",renovacion_cancelada_en=None)]
+                  if "/pagos_tappad?" in url:return [dict(id=1)]
+                  if "/mercadopago_intentos_contratacion_tappad?" in url:return [dict(idempotency_key="ref")]
+                  if "/clientes?" in url:return [dict(correo="mock@example.invalid")]
+                  if "/planes_tappad?" in url:return [dict(precio_mxn=449,periodicidad="mensual")]
+                  if "/avisos_renovacion_tappad?" in url:return []
+                  raise AssertionError(url)
+              result=0
+              with patch.object(m,"http",fake):
+                  try:m.main(False)
+                  except SystemExit as e:result=e.code
+              assert result==expected,(days,result)
+          print("AVISOS_TARDIOS_OK")
+          PY
