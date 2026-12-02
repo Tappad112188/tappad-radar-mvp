@@ -3,7 +3,7 @@ from datetime import datetime,timedelta,timezone
 from zoneinfo import ZoneInfo
 
 Z=ZoneInfo("America/Monterrey")
-COMPONENTS=("ComprasMX","SECOP Coahuila","Conciliador Mercado Pago")
+COMPONENTS=("ComprasMX","SECOP Coahuila","Conciliador Mercado Pago","Renovaciones")
 # No atribuir fallos a periodos anteriores a la instalacion.
 START=datetime(2026,12,1,18,tzinfo=Z)
 
@@ -28,6 +28,13 @@ def detect(rows,now):
                 # Una incidencia por episodio de silencio, no por consulta.
                 anchor=max((r["registrado_en"] for r in events),default="inicio")
                 add(c,c+":silencio:"+anchor,"sin_telemetria","Sin resultado registrado en los ultimos 45 minutos")
+        elif c=="Renovaciones":
+            for day in (now.date()-timedelta(days=1),now.date()):
+                slot=datetime.combine(day,datetime.min.time(),Z).replace(hour=8,minute=35)
+                end=slot+timedelta(hours=2)
+                if slot<datetime(2026,12,2,8,35,tzinfo=Z) or end>now: continue
+                if not any(slot<=date(r["registrado_en"])<=end for r in events):
+                    add(c,c+":horario:"+slot.isoformat(),"sin_telemetria","Sin resultado diario de renovaciones")
         else:
             for day in (now.date()-timedelta(days=1),now.date()):
                 for hour in (8,13,18):
