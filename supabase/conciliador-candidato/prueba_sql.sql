@@ -15,7 +15,7 @@ do $$ declare p bigint; t timestamptz:=transaction_timestamp()-interval '1 day';
 end $$;
 do $seguridad$ begin
  begin
-  update public.pagos_tappad set id=id where referencia_externa='1001';
+  update public.pagos_tappad set id=default where referencia_externa='1001';
   raise exception 'actualizacion indebidamente permitida';
  exception when insufficient_privilege then null;
  end;
