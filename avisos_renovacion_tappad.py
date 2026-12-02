@@ -1,6 +1,6 @@
 """Avisos de renovación: por defecto solo lectura. Nunca realiza cobros."""
 import os, json, smtplib, ssl, argparse
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode, quote
@@ -43,6 +43,8 @@ def main(apply=False):
     if str(me.get("id"))!=seller or me.get("site_id")!="MLM" or "test_user" in (me.get("tags") or []): raise ValueError("vendedor invalido")
     now=datetime.now(timezone.utc)
     totals=dict(candidatas=0,enviadas=0,duplicadas=0,tardias=0,errores=0)
+    if apply:
+        db("avisos_renovacion_tappad",{"estado":"eq.reservado","reservado_en":"lt."+(now-timedelta(hours=2)).isoformat()},"PATCH",{"estado":"incierto"})
     offset=0
     while True:
         rows=db("suscripciones_tappad",{"select":"id,cliente_id,plan_id,referencia_externa,renovacion_cancelada_en,fin_periodo","proveedor_cobro":"eq.mercadopago_produccion","estado":"eq.activa","renovacion_cancelada_en":"is.null","fin_periodo":"gt."+now.isoformat(),"order":"id.asc","limit":100,"offset":offset})
@@ -66,6 +68,11 @@ def main(apply=False):
                 if recurring.get("frequency_type")!="months" or recurring.get("frequency")!={"mensual":1,"anual":12}.get(plan["periodicidad"]): raise ValueError("periodicidad invalida")
                 when=date(remote["next_payment_date"]).astimezone(timezone.utc).isoformat()
                 totals["candidatas"]+=1
+                existing=db("avisos_renovacion_tappad",{"select":"estado","suscripcion_id":"eq."+str(sid),"fecha_cobro":"eq."+when,"limit":1})
+                if existing:
+                    totals["duplicadas"]+=1
+                    if existing[0]["estado"]!="enviado": totals["errores"]+=1
+                    continue
                 if due_days(when,now)<5: totals["tardias"]+=1
                 if not apply: continue
                 fresh=db("suscripciones_tappad",{"select":"renovacion_cancelada_en","id":"eq."+str(sid),"estado":"eq.activa","limit":1})
@@ -96,7 +103,7 @@ def main(apply=False):
         if len(rows)<100: break
         offset+=100
     print(json.dumps(totals))
-    if totals["errores"]: raise SystemExit(1)
+    if totals["errores"] or totals["tardias"]: raise SystemExit(1)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--aplicar",action="store_true")
