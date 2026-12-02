@@ -71,11 +71,11 @@ Deno.serve(async(req)=>{
  }
  if(section==="monitoreo"){
  const now=Date.now();
- const componentes=await Promise.all(["ComprasMX","SECOP Coahuila","Conciliador Mercado Pago"].map(async componente=>{
+ const componentes=await Promise.all(["ComprasMX","SECOP Coahuila","Conciliador Mercado Pago","Renovaciones"].map(async componente=>{
  const filter={componente:"eq."+componente,referencia:"not.like.prueba-tecnica:*",select:"referencia,estado,registrado_en",order:"registrado_en.desc,id.desc",limit:"1"};
  const [last,success]=await Promise.all([read("ejecuciones_operativas_tappad",filter),read("ejecuciones_operativas_tappad",{...filter,estado:"eq.exitoso"})]);
  const ultimo=last[0]??null,exito=success[0]??null;
- return {componente,ultimo,exito,estado:!ultimo?"sin_telemetria":ultimo.estado==="fallido"||ultimo.estado==="cancelado"?"incidencia":ultimo.estado==="iniciado"?"en_proceso":now-Date.parse(ultimo.registrado_en)>(componente==="Conciliador Mercado Pago"?45*60000:15*3600000)?"desactualizado":"registro_reciente"};
+ return {componente,ultimo,exito,estado:!ultimo?"sin_telemetria":ultimo.estado==="fallido"||ultimo.estado==="cancelado"?"incidencia":ultimo.estado==="iniciado"?"en_proceso":now-Date.parse(ultimo.registrado_en)>(componente==="Conciliador Mercado Pago"?45*60000:componente==="Renovaciones"?26*3600000:15*3600000)?"desactualizado":"registro_reciente"};
  }));
  return reply(200,{ok:true,componentes,consultado_en:new Date(now).toISOString()});
  }
