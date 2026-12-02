@@ -1,0 +1,36 @@
+name: TAPPAD Radar - concurrencia renovaciones
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tappad-prueba-concurrencia-renovacion.yml'
+permissions:
+  contents: read
+jobs:
+  concurrencia-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: prueba_local
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Probar reservas simultaneas en PostgreSQL aislado
+        env:
+          PGPASSWORD: prueba_local
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create table avisos(suscripcion_id bigint not null, fecha_cobro timestamptz not null, unique(suscripcion_id,fecha_cobro));"
+          python - <<'PY'
+          import concurrent.futures, subprocess
+          def reserve(i):
+              r=subprocess.run(["psql","-h","localhost","-U","postgres","-At","-v","ON_ERROR_STOP=1","-c","insert into avisos values(1,'2099-12-31T00:00:00Z') on conflict(suscripcion_id,fecha_cobro) do nothing returning 1"],capture_output=True,text=True,check=True)
+              return r.stdout.splitlines().count("1")
+          with concurrent.futures.ThreadPoolExecutor(max_workers=16) as p:
+              assert sum(p.map(reserve,range(32)))==1
+          assert reserve(33)==0
+          print("POSTGRES_CONCURRENCIA_32_OK")
+          PY
