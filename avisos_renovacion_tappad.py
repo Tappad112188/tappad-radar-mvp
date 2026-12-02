@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlencode, quote
 from email.message import EmailMessage
 from decimal import Decimal
+from smtp_recuperacion import conectar_seguro
 
 def http(url, headers, method="GET", data=None):
     req=Request(url, headers=headers, method=method, data=None if data is None else json.dumps(data).encode())
@@ -71,21 +72,23 @@ def main(apply=False):
                 if len(fresh)!=1 or fresh[0]["renovacion_cancelada_en"]: continue
                 again=mp("/preapproval/"+quote(sub["referencia_externa"],safe=""))
                 if not eligible(again,sub,attempts[0],seller,datetime.now(timezone.utc)) or date(again["next_payment_date"])!=date(when) or again.get("auto_recurring")!=remote.get("auto_recurring"): continue
-                reserved=db("avisos_renovacion_tappad",{"on_conflict":"suscripcion_id,fecha_cobro"},"POST",{"suscripcion_id":sid,"fecha_cobro":when,"estado":"reservado"},"resolution=ignore-duplicates,return=representation")
-                if not reserved: totals["duplicadas"]+=1; continue
-                ident=reserved[0]["id"]
                 msg=EmailMessage()
                 msg["From"]=os.environ["SMTP_USER"];msg["To"]=email
                 msg["Subject"]="TAPPAD Radar | Aviso de próxima renovación"
                 local=date(when).astimezone(ZoneInfo("America/Monterrey"))
                 msg.set_content(f"Tu suscripción TAPPAD Radar tiene un próximo cobro programado por Mercado Pago para el {local:%d/%m/%Y}, por ${amount:.2f} MXN ({plan['periodicidad']}).\n\nPuedes cancelar la renovación desde https://tappad112188.github.io/tappad-radar-mvp/portal/ o solicitar asistencia en tappadcons@gmail.com. La cancelación no elimina la vigencia ya pagada. Este aviso no constituye un cobro.\n")
+                smtp=conectar_seguro(lambda: smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=20),lambda s:s.login(os.environ["SMTP_USER"],os.environ["SMTP_APP_PASSWORD"]))
                 try:
-                    with smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=20) as smtp:
-                        smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_APP_PASSWORD"])
+                    reserved=db("avisos_renovacion_tappad",{"on_conflict":"suscripcion_id,fecha_cobro"},"POST",{"suscripcion_id":sid,"fecha_cobro":when,"estado":"reservado"},"resolution=ignore-duplicates,return=representation")
+                    if not reserved: totals["duplicadas"]+=1; continue
+                    ident=reserved[0]["id"]
+                    try:
                         if smtp.send_message(msg): raise RuntimeError("destinatario rechazado")
-                except Exception:
-                    db("avisos_renovacion_tappad",{"id":"eq."+str(ident),"estado":"eq.reservado"},"PATCH",{"estado":"incierto"})
-                    raise
+                    except Exception:
+                        db("avisos_renovacion_tappad",{"id":"eq."+str(ident),"estado":"eq.reservado"},"PATCH",{"estado":"incierto"})
+                        raise
+                finally:
+                    smtp.close()
                 db("avisos_renovacion_tappad",{"id":"eq."+str(ident),"estado":"eq.reservado"},"PATCH",{"estado":"enviado","enviado_en":datetime.now(timezone.utc).isoformat()})
                 totals["enviadas"]+=1
             except Exception:
