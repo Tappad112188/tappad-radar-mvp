@@ -295,6 +295,10 @@ def main():
         mensaje["To"]=destino
         mensaje["Subject"]="TAPPAD Radar | SECOP Coahuila | "+l["numero_procedimiento"]
         mensaje.set_content(plano+"\n\nFechas preliminares; verificar modificaciones oficiales.")
+        leyenda_legal = "TAPPAD Radar es un servicio privado de identificación de oportunidades de contratación pública. La información proporcionada tiene carácter informativo y proviene de fuentes públicas. Antes de participar, verifica las fechas, requisitos, modificaciones y condiciones directamente en la fuente oficial. La suscripción no incluye asesoría especializada ni garantiza la adjudicación de contratos."
+        mensaje.set_content(mensaje.get_content().rstrip()+"\n\n"+leyenda_legal)
+        pie_legal = "<p style='font-size:12px;color:#536274;border-top:1px solid #ddd;padding-top:12px'>"+leyenda_legal+"</p>"
+        cuerpo = cuerpo.replace("</body>",pie_legal+"</body>",1) if "</body>" in cuerpo else cuerpo+pie_legal
         mensaje.add_alternative(cuerpo,subtype="html")
         mensaje.get_payload()[-1].add_related(LOGO.read_bytes(),maintype="image",subtype="png",cid="<tappad-logo>",filename="logo_tappad.png",disposition="inline")
         try:
