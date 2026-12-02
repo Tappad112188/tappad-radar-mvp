@@ -1,0 +1,49 @@
+name: TAPPAD Radar - verificacion punto 7
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tappad-verificacion-punto7.yml'
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 540428878183ff6ba0e25a8f72f91592bba964e5
+          persist-credentials: false
+      - name: Compilar y probar controles sin credenciales
+        run: |
+          python -m py_compile avisos_renovacion_tappad.py smtp_recuperacion.py supervisar_incidencias_operativas.py
+          python -m unittest -v test_monitoreo_operativo
+          python - <<'PY'
+          from datetime import datetime
+          from supervisar_incidencias_operativas import detect,Z
+          from smtp_recuperacion import conectar_seguro
+          import smtplib
+          n=[]
+          def factory():
+              n.append(1)
+              if len(n)<3: raise OSError("simulado")
+              return object()
+          assert conectar_seguro(factory,lambda s:None,esperar=lambda s:None)
+          assert len(n)==3
+          def auth(s): raise smtplib.SMTPAuthenticationError(535,b"mock")
+          class S:
+              def close(self): pass
+          try: conectar_seguro(S,auth,esperar=lambda s:None)
+          except smtplib.SMTPAuthenticationError: pass
+          else: raise AssertionError("auth")
+          def ren(rows,h,m): return [x for x in detect(rows,datetime(2026,12,2,h,m,tzinfo=Z)) if x["componente"]=="Renovaciones"]
+          assert not ren([],10,34)
+          assert len(ren([],10,35))==1
+          row=dict(componente="Renovaciones",referencia="github:1:1",estado="exitoso",registrado_en="2026-12-02T08:45:00-06:00")
+          assert not ren([row],10,35)
+          assert ren([dict(row,estado="fallido")],10,35)[0]["tipo"]=="fallido"
+          from pathlib import Path
+          assert "mailto:tappadcons@gmail.com?subject=Solicitud%20ARCO" in Path("docs/portal/index.html").read_text()
+          assert "auditoria_legal" in Path("docs/panel-administrativo.html").read_text()
+          print("CONTROLES_PUNTO7_OK")
+          PY
