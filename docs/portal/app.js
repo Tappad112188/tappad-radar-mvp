@@ -96,8 +96,12 @@ if(config){
    if(g!==generacion)return;
    if(linkError){status("No se pudieron consultar las empresas vinculadas.");return}
    if(!links?.length){el("onboarding").hidden=false;item(el("companies"),"Completa los datos de tu empresa cuando se habilite el registro.");return}
-   for(const link of links)item(el("companies"),"Empresa ID "+link.cliente_id+" · "+link.rol);
-   for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent="Empresa "+link.cliente_id;el("empresa").append(o)}
+   const {data:empresas}=await db.from("clientes").select("id,empresa").in("id",links.map(x=>x.cliente_id));
+   const nombre=id=>empresas?.find(x=>x.id===id)?.empresa||"Empresa "+id;
+   const fecha=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat("es-MX",{dateStyle:"medium",timeStyle:"short",timeZone:"America/Monterrey"}).format(new Date(v)):"No definido";
+   const entorno=v=>v==="mercadopago_produccion"?"Producción":v==="mercadopago_prueba"||v==="prueba"?"Prueba":"Entorno no confirmado";
+   for(const link of links)item(el("companies"),nombre(link.cliente_id)+" · "+link.rol);
+   for(const link of links){const o=document.createElement("option");o.value=link.cliente_id;o.textContent=nombre(link.cliente_id);el("empresa").append(o)}
    el("giros").hidden=false;await operar(cambiarEmpresa);
    if(g!==generacion)return;
    await cargarLegal();if(g!==generacion)return;await disponibilidad();if(g!==generacion)return;
@@ -107,9 +111,9 @@ if(config){
    if(subError)status("No se pudieron consultar las suscripciones.");
    else if(!subs?.length)item(el("subscriptions"),"No hay suscripciones registradas.");
    else for(const s of subs){
-    const d=document.createElement("div");d.className="item";d.textContent="Empresa "+s.cliente_id+" · Estado: "+s.estado+" · Vencimiento: "+(s.fin_periodo||"No definido");
+    const d=document.createElement("div");d.className="item";d.textContent=nombre(s.cliente_id)+" · "+entorno(s.proveedor_cobro)+" · Estado: "+s.estado+" · Vencimiento: "+fecha(s.fin_periodo);
     if(s.renovacion_cancelada_en){item(d,"Renovación cancelada. El periodo pagado conserva su vigencia.");const receipt=document.createElement("button");receipt.type="button";receipt.textContent="Descargar comprobante";receipt.onclick=()=>{const blob=new Blob(["TAPPAD Radar\nComprobante de cancelación de renovación\nSuscripción: "+s.id+"\nCancelación registrada: "+s.renovacion_cancelada_en+"\nVigencia registrada: "+(s.fin_periodo||"No definida")+"\nNo se realizarán futuras renovaciones de esta suscripción."],{type:"text/plain;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="cancelacion-tappad-"+s.id+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};d.append(receipt);}
-    else if(s.proveedor_cobro==="mercadopago_produccion"&&["activa","pendiente","vencida"].includes(s.estado)){
+    else if(s.proveedor_cobro==="mercadopago_produccion"&&["activa","pendiente","vencida","suspendida"].includes(s.estado)){
      const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Cancelar renovación";
      b.disabled=config.CANCELACION_PUBLICA!==true;
      b.onclick=async()=>{if(!confirm("¿Cancelar futuros cobros? Conservarás el periodo pagado. No habrá reembolso por cancelación voluntaria, salvo obligación legal."))return;b.disabled=true;
@@ -119,11 +123,11 @@ if(config){
     }el("subscriptions").append(d);
    }
    if(subs?.length){
-    const {data:pays,error:payError}=await db.from("pagos_tappad").select("suscripcion_id,monto_mxn,estado,fecha_pago").in("suscripcion_id",subs.map(x=>x.id));
+    const {data:pays,error:payError}=await db.from("pagos_tappad").select("suscripcion_id,monto_mxn,estado,fecha_pago,proveedor_cobro").in("suscripcion_id",subs.map(x=>x.id));
     if(g!==generacion)return;
     if(payError)status("No se pudo consultar el historial de pagos.");
     else if(!pays?.length)item(el("payments"),"No hay pagos registrados.");
-    else for(const p of pays)item(el("payments"),"$"+Number(p.monto_mxn).toFixed(2)+" MXN · "+p.estado+" · "+(p.fecha_pago||"Sin fecha"));
+    else for(const p of pays)item(el("payments"),"$"+Number(p.monto_mxn).toFixed(2)+" MXN · "+p.estado+" · "+entorno(p.proveedor_cobro)+" · "+fecha(p.fecha_pago));
    }else item(el("payments"),"No hay pagos registrados.");
   }
   const recovery=()=>new URLSearchParams(location.hash.slice(1)).get("type")==="recovery";
