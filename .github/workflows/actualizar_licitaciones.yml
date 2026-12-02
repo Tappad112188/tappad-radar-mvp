@@ -38,6 +38,17 @@ jobs:
             cp "correccion-deteccion/$archivo" "./$archivo"
           done
           rm -rf correccion-deteccion
+      - name: Obtener motores con leyenda legal
+        uses: actions/checkout@v4
+        with:
+          ref: dc8ab75948b46ca4aeff608d865106c0c5a71768
+          path: motores-legales
+          persist-credentials: false
+      - name: Aplicar exclusivamente motores con leyenda legal
+        run: |
+          cp motores-legales/motor_entrega_tappad_v2.py ./motor_entrega_tappad_v2.py
+          cp motores-legales/entregar_alertas_secop.py ./entregar_alertas_secop.py
+          rm -rf motores-legales
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
@@ -47,7 +58,9 @@ jobs:
       - name: Probar seleccion de novedades
         run: python -m unittest discover -s tests -p test_seleccion_recientes_comprasmx.py -v
       - name: Validar motor actualizado antes de importar
-        run: python -m unittest -v test_cierre_entregas test_smtp_recuperacion test_motor_unificado
+        run: |
+          python -m py_compile motor_entrega_tappad_v2.py entregar_alertas_secop.py
+          python -m unittest -v test_cierre_entregas test_smtp_recuperacion test_motor_unificado
       - name: Verificar secretos y remitente autorizado
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
