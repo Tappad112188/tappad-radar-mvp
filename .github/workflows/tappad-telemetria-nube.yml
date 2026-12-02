@@ -4,6 +4,7 @@ on:
     workflows:
       - TAPPAD Radar - importacion programada ComprasMX
       - Conciliacion automatica piloto
+      - TAPPAD Radar - avisos de renovacion
     types: [completed]
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
           python - <<'PY'
           import os
           from registrar_ejecucion_operativa import registrar
-          names={"TAPPAD Radar - importacion programada ComprasMX":"ComprasMX","Conciliacion automatica piloto":"Conciliador Mercado Pago"}
+          names={"TAPPAD Radar - importacion programada ComprasMX":"ComprasMX","Conciliacion automatica piloto":"Conciliador Mercado Pago","TAPPAD Radar - avisos de renovacion":"Renovaciones"}
           component=names[os.environ["WORKFLOW_NAME"]]
           state={"success":"exitoso","cancelled":"cancelado"}.get(os.environ["CONCLUSION"],"fallido")
           try:
