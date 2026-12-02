@@ -1,0 +1,56 @@
+name: TAPPAD Radar - prueba cancelacion
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tappad-prueba-cancelacion.yml'
+permissions:
+  contents: read
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b1a3000efeda05e7abd03556b2a8242e86182a1e
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Ejecutar handler real con dependencias simuladas
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          s=Path("supabase/functions/tappad-cancelar-renovacion/index.ts").read_text()
+          s="\n".join(x for x in s.splitlines() if not x.startswith("import "))
+          s=s.replace("Deno.serve(async req=>{","const handler=async (req:Request)=>{")
+          assert s.endswith("});") or s.rstrip().endswith("});")
+          s=s.rstrip()[:-3]+"};"
+          Path("cancelacion_mock.ts").write_text(s)
+          PY
+          cat >> cancelacion_mock.ts <<'TS'
+          let mode="",writes=0,puts=0,remoteStatus="authorized";
+          const user={id:"buyer",email:"buyer@example.invalid",email_confirmed_at:"yes"};
+          const sub={id:1,cliente_id:2,referencia_externa:"ref",fin_periodo:"2099-01-01",renovacion_cancelada_en:null};
+          function createClient(...args:any[]):any {
+            return {auth:{getUser:async()=>({data:{user},error:null})},from:(table:string)=>{
+              const q:any={select:()=>q,eq:()=>q,update:(v:any)=>{if(Object.keys(v).join()!=="renovacion_cancelada_en")throw Error("unexpected write");writes++;return q;},maybeSingle:async()=>({data:table==="administradores_tappad"?null:table==="clientes"?{correo:user.email,activo:false}:table==="suscripciones_tappad"?sub:{idempotency_key:"key"},error:null}),then:(resolve:any)=>resolve({data:[{cliente_id:2}],error:null})};return q;
+            }};
+          }
+          globalThis.fetch=async (input:any,init:any)=>{
+            if(String(input).endsWith("/users/me"))return Response.json({id:mode==="seller"?9:1,site_id:"MLM"});
+            if(init.method==="PUT"){puts++;if(mode!=="unconfirmed")remoteStatus="cancelled";if(mode==="uncertain")throw Error("timeout");}
+            return Response.json({id:mode==="identity"?"wrong":"ref",collector_id:1,external_reference:"key",status:remoteStatus});
+          };
+          for(const k of ["SUPABASE_URL","SUPABASE_ANON_KEY","SUPABASE_SERVICE_ROLE_KEY","MERCADOPAGO_PROD_ACCESS_TOKEN"])Deno.env.set(k,"mock");
+          Deno.env.set("TAPPAD_MERCADOPAGO_SELLER_ID","1");
+          for(const scenario of ["normal","uncertain","already","unconfirmed","seller","identity"]){
+            mode=scenario;writes=0;puts=0;remoteStatus=scenario==="already"?"cancelled":"authorized";
+            const r=await handler(new Request("https://example.invalid",{method:"POST",headers:{authorization:"Bearer mock"},body:JSON.stringify({confirm:"CANCELAR_RENOVACION",suscripcion_id:1})}));
+            const ok=["normal","uncertain","already"].includes(scenario);
+            if(r.ok!==ok||writes!==(ok?1:0)||(["already","seller","identity"].includes(scenario)&&puts!==0))throw Error(scenario);
+            if(ok&&(await r.json()).vigente_hasta!==sub.fin_periodo)throw Error("vigencia");
+            console.log(scenario+" OK");
+          }
+          TS
+          deno run --allow-env cancelacion_mock.ts
