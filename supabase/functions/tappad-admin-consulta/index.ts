@@ -1,6 +1,12 @@
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:cors});
 const sections:Record<string,[string,string,string]> = {
+ documentos_legales:["documentos_legales_tappad","tipo,version,aprobado,creado_en","creado_en.desc,tipo.asc"],
+ aceptaciones_legales:["consentimientos_legales_tappad","id,cliente_id,tipo,version,aceptado_en","id.desc"],
+ consentimientos_recurrentes:["consentimientos_recurrentes_tappad","id,cliente_id,plan_id,importe,periodicidad,version_politica,aceptado_en","id.desc"],
+ solicitudes_legales:["solicitudes_legales_tappad","id,usuario_id,tipo,detalle,estado,creado_en","id.desc"],
+ avisos_renovacion:["avisos_renovacion_tappad","id,suscripcion_id,fecha_cobro,estado,enviado_en","id.desc"],
+ cancelaciones:["suscripciones_tappad","id,cliente_id,plan_id,renovacion_cancelada_en,fin_periodo","id.desc"],
  clientes:["clientes","id,empresa,correo,activo,fecha_registro,estado","id.desc"],
  suscripciones:["suscripciones_tappad","id,cliente_id,plan_id,estado,inicio,fin_periodo,renovacion_cancelada_en,proveedor_cobro","id.desc"],
  pagos:["pagos_tappad","id,suscripcion_id,monto_mxn,estado,proveedor_cobro,fecha_pago","id.desc"],
@@ -146,6 +152,7 @@ Deno.serve(async(req)=>{
  else if(estado!=="todos")params.estado="eq."+estado;
  if(cliente)params.cliente_id="eq."+cliente;
  }
+ if(section==="cancelaciones"){params.proveedor_cobro="eq.mercadopago_produccion";params.renovacion_cancelada_en="not.is.null";}
  if(section==="ejecuciones")params.referencia="not.like.prueba-tecnica:*";
  const rows=await read(table,params);
  if(["ciclos","activaciones"].includes(section))for(const r of rows){r.proveedor_cobro=r.suscripciones_tappad?.proveedor_cobro??null;delete r.suscripciones_tappad;}
