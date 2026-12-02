@@ -35,3 +35,8 @@ create policy intento on mercadopago_intentos_contratacion_tappad for select to 
 insert into planes_tappad values(1,'mensual',449,false),(3,'anual',4490,false);
 insert into suscripciones_tappad(id,cliente_id,plan_id,estado,proveedor_cobro,referencia_externa) values(10,100,1,'pendiente','mercadopago_produccion','mensual'),(20,200,3,'pendiente','mercadopago_produccion','anual'),(30,300,1,'pendiente','prueba','test');
 insert into mercadopago_intentos_contratacion_tappad values(10,'produccion','creado','mensual','12345678-1234-1234-1234-123456789abc'),(20,'produccion','creado','anual','12345678-1234-1234-1234-123456789abd');
+
+-- Reproducir permisos efectivos productivos: bloqueo sin escritura.
+grant update(id) on public.pagos_tappad to tappad_activador_privado;
+create policy tappad_activador_lock_pagos on public.pagos_tappad for update to tappad_activador_privado using(true) with check(false);
+create policy tappad_edge_limite_piloto on public.pagos_tappad as restrictive for all to tappad_activador_privado using(session_user <> 'tappad_login_edge' or (proveedor_cobro='mercadopago_produccion' and exists(select 1 from public.suscripciones_tappad s where s.id=pagos_tappad.suscripcion_id))) with check(session_user <> 'tappad_login_edge' or (proveedor_cobro='mercadopago_produccion' and exists(select 1 from public.suscripciones_tappad s where s.id=pagos_tappad.suscripcion_id)));
