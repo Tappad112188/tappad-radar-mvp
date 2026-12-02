@@ -1,6 +1,7 @@
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Cache-Control":"no-store","Content-Type":"application/json"};
 const reply=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:cors});
 const sections:Record<string,[string,string,string]> = {
+ auditoria_legal:["auditoria_solicitudes_legales_tappad","id,solicitud_id,actor,anterior,nuevo,motivo,creado_en","id.desc"],
  documentos_legales:["documentos_legales_tappad","tipo,version,aprobado,creado_en","creado_en.desc,tipo.asc"],
  aceptaciones_legales:["consentimientos_legales_tappad","id,cliente_id,tipo,version,aceptado_en","id.desc"],
  consentimientos_recurrentes:["consentimientos_recurrentes_tappad","id,cliente_id,plan_id,importe,periodicidad,version_politica,aceptado_en","id.desc"],
