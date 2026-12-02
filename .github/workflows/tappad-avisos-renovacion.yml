@@ -37,10 +37,12 @@ jobs:
           assert not eligible(remote,dict(sub,renovacion_cancelada_en="2026-12-01"),attempt,"1",now)
           print("VENTANA_Y_CANCELACION_OK")
           PY
-      - name: Consultar renovaciones sin enviar
+      - name: Consultar y enviar avisos elegibles
         env:
           TAPPAD_SUPABASE_URL: ${{ secrets.TAPPAD_SUPABASE_URL }}
           TAPPAD_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TAPPAD_SUPABASE_SERVICE_ROLE_KEY }}
           TAPPAD_MERCADOPAGO_PROD_ACCESS_TOKEN: ${{ secrets.TAPPAD_MERCADOPAGO_PROD_ACCESS_TOKEN }}
           TAPPAD_MERCADOPAGO_SELLER_ID: ${{ secrets.TAPPAD_MERCADOPAGO_SELLER_ID }}
-        run: python avisos_renovacion_tappad.py
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+        run: python avisos_renovacion_tappad.py --aplicar
