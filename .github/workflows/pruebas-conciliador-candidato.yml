@@ -1,0 +1,26 @@
+name: TAPPAD - pruebas conciliador candidato
+on:
+  workflow_dispatch:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths: ['.github/workflows/pruebas-conciliador-candidato.yml']
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.5.6
+      - name: Pruebas unitarias sin credenciales
+        working-directory: supabase/conciliador-candidato
+        run: deno test --no-prompt *_test.ts
+      - name: Compilacion del candidato
+        if: always()
+        working-directory: supabase/conciliador-candidato
+        run: deno check index.ts
