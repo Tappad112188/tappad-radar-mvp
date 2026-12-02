@@ -1,0 +1,53 @@
+name: TAPPAD Radar - prueba de renovacion
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tappad-prueba-renovacion
+  cancel-in-progress: false
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ae430340d3caa1b0210d208f9c94f9b12af6471
+          persist-credentials: false
+      - name: Probar reserva concurrente y SMTP controlado
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os, sqlite3, tempfile, concurrent.futures, smtplib, ssl
+          from email.message import EmailMessage
+          from avisos_renovacion_tappad import date, eligible
+          now=date("2026-12-01T15:00:00Z")
+          sub={"referencia_externa":"simulada","renovacion_cancelada_en":None}
+          attempt={"idempotency_key":"simulada"}
+          remote={"id":"simulada","collector_id":"1","external_reference":"simulada","status":"authorized","next_payment_date":"2026-12-08T15:00:00Z"}
+          assert eligible(remote,sub,attempt,"1",now)
+          with tempfile.TemporaryDirectory() as d:
+              path=d+"/test.db"
+              with sqlite3.connect(path) as c:
+                  c.execute("create table avisos(suscripcion integer, fecha text, unique(suscripcion,fecha))")
+              def reserve(_):
+                  with sqlite3.connect(path,timeout=10) as c:
+                      return c.execute("insert or ignore into avisos values(1,'2026-12-08')").rowcount
+              with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                  assert sum(pool.map(reserve,range(16)))==1
+              assert reserve(0)==0
+              print("RESERVA_SIMULADA_CONCURRENTE_OK")
+          assert os.environ["SMTP_USER"].lower()=="tappadcons@gmail.com"
+          msg=EmailMessage()
+          msg["From"]=os.environ["SMTP_USER"]
+          msg["To"]="tappadcons@gmail.com"
+          msg["Subject"]="TAPPAD Radar | PRUEBA TECNICA de aviso de renovacion"
+          msg.set_content("PRUEBA TECNICA. Renovacion ficticia: 08/12/2026, importe simulado 449 MXN. No existe un cobro asociado a este aviso. No se requiere ninguna accion.")
+          with smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=20) as smtp:
+              smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_APP_PASSWORD"])
+              assert not smtp.send_message(msg)
+          print("SMTP_PRUEBA_ACEPTADO")
+          PY
