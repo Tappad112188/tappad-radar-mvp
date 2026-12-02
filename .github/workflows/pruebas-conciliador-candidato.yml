@@ -24,3 +24,39 @@ jobs:
         if: always()
         working-directory: supabase/conciliador-candidato
         run: deno check index.ts
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Migraciones y pruebas SQL sinteticas
+        working-directory: supabase/conciliador-candidato
+        env:
+          PGPASSWORD: fixture-only
+        run: |
+          for f in fixture_sql.sql 001_cursor.sql 002_politicas_comerciales.sql 003_funciones_comerciales.sql 004_cancelacion_externa.sql prueba_sql.sql; do
+            psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -f "$f"
+          done
+      - name: Concurrencia del cursor
+        env:
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 16); do
+            psql -X -At -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -c "set session authorization tappad_login_edge; set role tappad_activador_privado; select tappad_internal.avanzar_cursor_conciliacion(1,$i);" > "/tmp/cursor-$i" &
+          done
+          wait
+          test "$(grep -hxc t /tmp/cursor-* | awk '{s+=$1} END{print s}')" = 1
+          test "$(psql -X -At -h localhost -U postgres -d postgres -c 'select version from tappad_internal.cursor_conciliacion')" = 2
+          echo CURSOR_CONCURRENCIA_OK
