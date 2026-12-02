@@ -96,7 +96,7 @@ if(config){
    if(g!==generacion)return;
    if(linkError){status("No se pudieron consultar las empresas vinculadas.");return}
    if(!links?.length){el("onboarding").hidden=false;item(el("companies"),"Completa los datos de tu empresa cuando se habilite el registro.");return}
-   const {data:empresas}=await db.from("clientes").select("id,empresa").in("id",links.map(x=>x.cliente_id));
+   const {data:empresas}=await db.rpc("tappad_mis_nombres_empresas");
    const nombre=id=>empresas?.find(x=>x.id===id)?.empresa||"Empresa "+id;
    const fecha=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat("es-MX",{dateStyle:"medium",timeStyle:"short",timeZone:"America/Monterrey"}).format(new Date(v)):"No definido";
    const entorno=v=>v==="mercadopago_produccion"?"Producción":v==="mercadopago_prueba"||v==="prueba"?"Prueba":"Entorno no confirmado";
