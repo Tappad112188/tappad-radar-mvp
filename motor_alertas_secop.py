@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import time, ssl
 from zoneinfo import ZoneInfo
 from collections import defaultdict
 from motor_coincidencias import evaluar_secop, coincide_termino, normalizar
@@ -21,8 +23,18 @@ def consultar(tabla, parametros):
         raise SystemExit("Faltan credenciales Supabase")
     url=base.rstrip("/")+"/rest/v1/"+tabla+"?"+urlencode(parametros)
     req=Request(url,headers={"apikey":clave,"Authorization":"Bearer "+clave,"Accept":"application/json"})
-    with urlopen(req,timeout=45) as respuesta:
-        return json.load(respuesta)
+    for intento in range(3):
+        try:
+            with urlopen(req,timeout=45) as respuesta:
+                return json.load(respuesta)
+        except HTTPError as exc:
+            if exc.code not in (408, 429, 500, 502, 503, 504) or intento == 2:
+                raise
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError) or intento == 2:
+                raise
+        print("SECOP: lectura temporalmente fallida; reintento", intento+2, flush=True)
+        time.sleep(2 ** (intento+1))
 
 def coincide(clave,descripcion):
     return coincide_termino(clave, descripcion)
