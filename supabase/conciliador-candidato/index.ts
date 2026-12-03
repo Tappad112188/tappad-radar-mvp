@@ -105,9 +105,11 @@ Deno.serve(async(req)=>{
  const [old]=await tx`select p.estado,a.id as activacion from public.pagos_tappad p left join public.activaciones_comerciales_tappad a on a.pago_id=p.id where p.suscripcion_id=${subId} and p.referencia_externa=${c.id} and p.proveedor_cobro='mercadopago_produccion'`;
  if(old?.estado!=="pagado"&&old)throw Error("estado_pago");
  if(old?.activacion)return "existente";
+ const [historico]=await tx`select ${c.fecha}::timestamptz+${plan.intervalo}::interval<=transaction_timestamp() as agotado`;
+ if(historico.agotado){await tx`select tappad_internal.registrar_pago_comercial(${subId}::bigint,${c.id},${c.fecha}::timestamptz,${plan.monto},${sid})`;return "historico_registrado";}
  const [cycle]=await tx`select ${c.fecha}::timestamptz between transaction_timestamp()-interval '7 days' and transaction_timestamp() as reciente,coalesce(${access?.estado==="prueba"?null:access?.vigente_hasta??null}::timestamptz,${c.fecha}::timestamptz)<=transaction_timestamp() as iniciado`;
  if(!cycle.iniciado)return "pendiente";
- if(access&&access.estado!=="prueba"&&(String(access.suscripcion_id)!==String(subId)||!["habilitado","vencido"].includes(access.estado)))throw Error("acceso");
+ if(access&&access.estado!=="prueba"&&(String(access.suscripcion_id)!==String(subId)||!["habilitado"].includes(access.estado)))throw Error("acceso");
  const [pay]=await tx`select tappad_internal.registrar_pago_comercial(${subId}::bigint,${c.id},${c.fecha}::timestamptz,${plan.monto},${sid}) as id`;
  const calculo=inicioCiclo(c.fecha,access?.estado==="prueba"||!access?.vigente_hasta?null:new Date(access.vigente_hasta).toISOString(),new Date().toISOString());
  if(calculo.diferido)throw Error("ciclo_diferido");
