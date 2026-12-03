@@ -112,7 +112,7 @@ Deno.serve(async(req)=>{
  const calculo=inicioCiclo(c.fecha,access?.estado==="prueba"||!access?.vigente_hasta?null:new Date(access.vigente_hasta).toISOString(),new Date().toISOString());
  if(calculo.diferido)throw Error("ciclo_diferido");
  const inicio=calculo.inicio;
- const [agotado]=await tx`select ${inicio}::timestamptz+${plan.intervalo}::interval<=transaction_timestamp() as agotado`;
+ const [agotado]=await tx`select ${c.fecha}::timestamptz+${plan.intervalo}::interval<=transaction_timestamp() as agotado`;
  if(agotado.agotado)return "historico_registrado";
  const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"};
  const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(${clienteId}::bigint,${subId}::bigint,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+${plan.intervalo}::interval,${tx.json(evidence)}::jsonb) as aplicada`;
@@ -128,7 +128,7 @@ Deno.serve(async(req)=>{
  try{resultados.push(await procesar());}catch{resultados.push({ok:false,estado:"revision"});}
  if(escritura){const avanzado=await sql.begin(async tx=>{await tx`set local role tappad_activador_privado`;const [c]=await tx`select tappad_internal.avanzar_cursor_conciliacion(${version.toString()}::bigint,${subId}::bigint) as ok`;return c.ok;});if(!avanzado)throw Error("cursor_concurrente");version++;}
  }
- return reply(resultados.some(r=>!r.ok)?502:200,{ok:resultados.every(r=>r.ok),modo:"comercial",suscripciones:candidatos.length,resultados});
+ return reply(resultados.some(r=>!r.ok)?502:200,{ok:resultados.every(r=>r.ok),modo:"observacion_sin_escrituras",suscripciones:candidatos.length,resultados});
  }finally{await sql.end({timeout:2});}
  }catch{return reply(502,{ok:false,estado:"verificacion_detenida"});}
 });
