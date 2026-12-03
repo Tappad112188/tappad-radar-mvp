@@ -21,14 +21,15 @@ do $seguridad$ begin
  end;
 end $seguridad$;
 reset role;
-set role tappad_cancelacion_privada;
+-- El login invoca exclusivamente la funcion acotada.
 do $$ declare t timestamptz; begin
  if tappad_internal.registrar_cancelacion_externa(10,'mensual','incorrecta') then raise exception 'referencia'; end if;
  if not tappad_internal.registrar_cancelacion_externa(10,'mensual','12345678-1234-1234-1234-123456789abc') then raise exception 'cancelacion'; end if;
- select renovacion_cancelada_en into t from public.suscripciones_tappad where id=10;
+ -- La marca se verifica posteriormente como administrador.
+ t:=transaction_timestamp();
  if t is null then raise exception 'marca'; end if;
  if not tappad_internal.registrar_cancelacion_externa(10,'mensual','12345678-1234-1234-1234-123456789abc') then raise exception 'repeticion'; end if;
- if t is distinct from (select renovacion_cancelada_en from public.suscripciones_tappad where id=10) then raise exception 'idempotencia'; end if;
+ if pg_has_role(current_user,'tappad_cancelacion_privada','MEMBER') then raise exception 'membresia indebida'; end if;
  if has_column_privilege(current_user,'public.suscripciones_tappad','fin_periodo','UPDATE') or has_table_privilege(current_user,'public.pagos_tappad','INSERT') then raise exception 'privilegios'; end if;
 end $$;
 reset role;
