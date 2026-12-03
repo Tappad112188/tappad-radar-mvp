@@ -1,6 +1,7 @@
 """Valida evidencia local SECOP sin redes, Supabase ni SMTP."""
 import json
 import hashlib
+import re
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -27,9 +28,12 @@ def evidencia_documental(f, etapa, fuente):
         return False, "documento Word no identificable de forma unica"
     doc = candidatos[0]
     codigo = str(f.get("codigo") or "")
-    if not codigo or "/" in codigo or "\\\\" in codigo or ".." in codigo:
+    nombre_carpeta = re.sub(r"[^A-Za-z0-9._-]+", "_", codigo).strip("._")[:110]
+    if not nombre_carpeta or any(p in (".", "..") for p in codigo.replace(chr(92), "/").split("/")):
         return False, "codigo de carpeta no seguro"
-    carpeta = BASE / codigo
+    carpeta = BASE / nombre_carpeta
+    if not carpeta.resolve().is_relative_to(BASE.resolve()):
+        return False, "carpeta fuera del expediente"
     ruta = carpeta / doc["nombre"]
     if not ruta.is_file() or not ruta.resolve().is_relative_to(carpeta.resolve()):
         return False, "archivo Word original no encontrado"
