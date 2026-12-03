@@ -9,9 +9,9 @@ grant select(suscripcion_id,entorno,estado,mercadopago_preapproval_id,idempotenc
 create policy cancelacion_lectura on public.suscripciones_tappad for select to tappad_cancelacion_privada using(proveedor_cobro='mercadopago_produccion');
 create policy cancelacion_marca on public.suscripciones_tappad for update to tappad_cancelacion_privada using(proveedor_cobro='mercadopago_produccion') with check(proveedor_cobro='mercadopago_produccion' and renovacion_cancelada_en is not null);
 create policy cancelacion_intento on public.mercadopago_intentos_contratacion_tappad for select to tappad_cancelacion_privada using(entorno='produccion' and estado='creado');
-grant tappad_cancelacion_privada to tappad_login_edge;
+grant usage on schema tappad_internal to tappad_login_edge;
 create function tappad_internal.registrar_cancelacion_externa(p_sub bigint,p_ref text,p_clave text) returns boolean
-language plpgsql security invoker set search_path='' as $$
+language plpgsql security definer set search_path='' as $$
 declare n bigint;
 begin
  if session_user<>'tappad_login_edge' or current_user<>'tappad_cancelacion_privada' or p_sub is null or p_ref is null or p_clave is null then raise exception 'cancelacion_no_autorizada'; end if;
@@ -22,5 +22,6 @@ begin
  return n=1;
 end $$;
 revoke all on function tappad_internal.registrar_cancelacion_externa(bigint,text,text) from public,anon,authenticated,service_role;
-grant execute on function tappad_internal.registrar_cancelacion_externa(bigint,text,text) to tappad_cancelacion_privada;
+alter function tappad_internal.registrar_cancelacion_externa(bigint,text,text) owner to tappad_cancelacion_privada;
+grant execute on function tappad_internal.registrar_cancelacion_externa(bigint,text,text) to tappad_login_edge;
 commit;
