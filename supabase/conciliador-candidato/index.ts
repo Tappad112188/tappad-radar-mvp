@@ -33,7 +33,7 @@ Deno.serve(async(req)=>{
  if(url.hostname!=="aws-0-us-east-2.pooler.supabase.com"||url.username!=="tappad_login_edge.rgzjrziulhobgjfhwvfw"||url.protocol!=="postgresql:")throw Error("dsn");
  const sql=postgres(dsn,{ssl:"require",prepare:false,max:1,connect_timeout:10,idle_timeout:5});
  try {
- const escritura=Deno.env.get("TAPPAD_EDGE_ESCRITURA_DEFINITIVA")==="SI";
+ const escritura=false; // Candidato de observacion: escrituras imposibles hasta nueva revision.
  const cursor=await sql.begin(async tx=>{await tx`set local role tappad_activador_privado`;const [c]=await tx`select ultimo_id::text,version::text from tappad_internal.cursor_conciliacion where id`;if(!c)throw Error("cursor");return c;});
  let version=BigInt(cursor.version);
  type FilaSuscripcion={id:string;cliente_id:string;plan_id:string;referencia_externa:string;periodicidad:string;precio_mxn:string;idempotency_key:string};
@@ -51,7 +51,7 @@ Deno.serve(async(req)=>{
  if(String(p.id)!==sid||String(p.collector_id)!==seller||String(p.external_reference)!==intento)throw Error("identity");
  const accion=evaluarCancelacion(p,{referencia:sid,clave:intento},seller);
  validarContratacion({id:subId,plan_id:String(planId),referencia_externa:sid,proveedor_cobro:"mercadopago_produccion"},[{suscripcion_id:subId,entorno:"produccion",estado:"creado",idempotency_key:intento,mercadopago_preapproval_id:sid}],p,seller);
- if(accion==="registrar_cancelacion"&&escritura)await sql.begin(async tx=>{await tx`set local role tappad_cancelacion_privada`;const [c]=await tx`select tappad_internal.registrar_cancelacion_externa(${subId}::bigint,${sid},${intento}) as ok`;if(!c.ok)throw Error("cancelacion");});
+ if(accion==="registrar_cancelacion"&&escritura)await sql.begin(async tx=>{await tx`set local transaction read write`;const [c]=await tx`select tappad_internal.registrar_cancelacion_externa(${subId}::bigint,${sid},${intento}) as ok`;if(!c.ok)throw Error("cancelacion");});
  if(p.status==="pending")return {ok:true,estado:"esperando_autorizacion"};
  const renovable=p.status==="authorized";
  if(!renovable&&!["cancelled","paused"].includes(p.status))throw Error("estado_suscripcion");
@@ -83,6 +83,7 @@ Deno.serve(async(req)=>{
  await tx`set local lock_timeout='5s'`;
  const [identity]=await tx`select session_user as login,current_user as rol`;
  if(identity.login!=="tappad_login_edge"||identity.rol!=="tappad_reversion_privada")throw Error("identity");
+ await tx`select pg_catalog.pg_advisory_xact_lock(${clienteId}::bigint)`;
  const [pay]=await tx`select id from public.pagos_tappad where suscripcion_id=${subId} and proveedor_cobro='mercadopago_produccion' and referencia_externa=${r.id}`;
  if(!pay)return "sin_registro";
  const evidence={origen:"consulta_directa_mercadopago",seller_id:seller,payment_id:r.id,preapproval_id:sid};
@@ -97,6 +98,7 @@ Deno.serve(async(req)=>{
  await tx`set local lock_timeout='5s'`;
  const [identity]=await tx`select session_user as login,current_user as rol`;
  if(identity.login!=="tappad_login_edge"||identity.rol!=="tappad_activador_privado")throw Error("identity");
+ await tx`select pg_catalog.pg_advisory_xact_lock(${clienteId}::bigint)`;
  const [sub]=await tx`select id,estado from public.suscripciones_tappad where id=${subId} and cliente_id=${clienteId} and plan_id=${planId} and referencia_externa=${sid} for update`;
  if(!sub||!["pendiente","activa","vencida"].includes(sub.estado))throw Error("sub");
  const [access]=await tx`select estado,suscripcion_id,vigente_hasta from public.acceso_comercial_tappad where cliente_id=${clienteId} for update`;
