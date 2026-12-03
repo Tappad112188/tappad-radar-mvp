@@ -81,6 +81,18 @@ jobs:
           test "$(db -c "select count(*) from activaciones_comerciales_tappad a join pagos_tappad p on p.id=a.pago_id where p.referencia_externa='1003'")" = 0
           test "$(db -c "select estado from acceso_comercial_tappad where cliente_id=100")" = habilitado
           echo CONCURRENCIA_COMERCIAL_OK
+          # Segundo orden: revertir el pago anual vigente antes de reintentar su activacion.
+          db -c "begin; set session authorization tappad_login_edge; set role tappad_reversion_privada; select pg_advisory_xact_lock(200); select pg_sleep(1); select tappad_internal.conciliar_reversion_pago((select id from pagos_tappad where referencia_externa='2001'),20,'charged_back','{\"origen\":\"consulta_directa_mercadopago\",\"seller_id\":\"1\",\"payment_id\":\"2001\",\"preapproval_id\":\"anual\"}'); commit;" > /tmp/rev2 &
+          b=$!
+          db -c "begin; set session authorization tappad_login_edge; set role tappad_activador_privado; select pg_advisory_xact_lock(200); select tappad_internal.tappad_aplicar_activacion_comercial(200,20,(select id from pagos_tappad where referencia_externa='2001'),(select fecha_pago from pagos_tappad where referencia_externa='2001'),(select fecha_pago+interval '1 year' from pagos_tappad where referencia_externa='2001'),'{\"verificacion_remota\":\"confirmada\",\"entorno\":\"produccion\",\"seller_id\":\"1\",\"payment_id\":\"2001\",\"preapproval_id\":\"anual\"}'); commit;" > /tmp/act2 &
+          a=$!
+          wait "$b"
+          wait "$a"
+          test "$(db -c "select estado from pagos_tappad where referencia_externa='2001'")" = contracargo
+          test "$(db -c "select estado from acceso_comercial_tappad where cliente_id=200")" = suspendido
+          test "$(db -c "select count(*) from activaciones_comerciales_tappad where cliente_id=200")" = 1
+          echo CONCURRENCIA_COMERCIAL_DOS_ORDENES_OK
+
       - name: Reversion SQL y conservacion de datos
         working-directory: supabase/conciliador-candidato
         env:
