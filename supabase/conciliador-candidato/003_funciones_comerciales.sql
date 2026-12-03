@@ -68,7 +68,7 @@ BEGIN
     OR nullif(btrim(v_pago.referencia_externa),'') IS NULL
     OR v_pago.monto_mxn IS DISTINCT FROM v_plan.precio_mxn
     OR v_pago.fecha_pago IS NULL OR v_pago.fecha_pago > transaction_timestamp()
-    OR v_pago.fecha_pago + CASE v_plan.periodicidad WHEN 'mensual' THEN interval '1 month' WHEN 'anual' THEN interval '1 year' END <= transaction_timestamp()
+    OR v_pago.fecha_pago + (CASE v_plan.periodicidad WHEN 'mensual' THEN interval '1 month' WHEN 'anual' THEN interval '1 year' END) <= transaction_timestamp()
     OR p_inicio IS DISTINCT FROM greatest(v_pago.fecha_pago,coalesce(v_fin_anterior,v_pago.fecha_pago))
 
     OR p_evidencia->>'payment_id' IS DISTINCT FROM v_pago.referencia_externa
