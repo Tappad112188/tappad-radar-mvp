@@ -53,10 +53,27 @@ jobs:
           PGPASSWORD: fixture-only
         run: |
           set -euo pipefail
+          pids=()
           for i in $(seq 1 16); do
             psql -X -At -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -c "set session authorization tappad_login_edge; set role tappad_activador_privado; select tappad_internal.avanzar_cursor_conciliacion(1,$i);" > "/tmp/cursor-$i" &
+            pids+=("$!")
           done
-          wait
+          for pid in "${pids[@]}"; do wait "$pid"; done
           test "$(grep -hxc t /tmp/cursor-* | awk '{s+=$1} END{print s}')" = 1
           test "$(psql -X -At -h localhost -U postgres -d postgres -c 'select version from tappad_internal.cursor_conciliacion')" = 2
           echo CURSOR_CONCURRENCIA_OK
+      - name: Reversion SQL y conservacion de datos
+        working-directory: supabase/conciliador-candidato
+        env:
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          snapshot() {
+            psql -X -At -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -c "select jsonb_build_array((select jsonb_agg(to_jsonb(p) order by id) from pagos_tappad p),(select jsonb_agg(to_jsonb(a) order by id) from activaciones_comerciales_tappad a),(select jsonb_agg(to_jsonb(a) order by cliente_id) from acceso_comercial_tappad a),(select jsonb_agg(to_jsonb(s) order by id) from suscripciones_tappad s));"
+          }
+          snapshot > /tmp/antes
+          psql -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -f reversion_operativa.sql
+          snapshot > /tmp/despues
+          cmp /tmp/antes /tmp/despues
+          test "$(psql -X -At -h localhost -U postgres -d postgres -c "select has_function_privilege('tappad_login_edge','tappad_internal.registrar_cancelacion_externa(bigint,text,text)','EXECUTE')")" = f
+          echo REVERSION_DATOS_OK
