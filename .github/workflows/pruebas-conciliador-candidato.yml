@@ -62,6 +62,25 @@ jobs:
           test "$(grep -hxc t /tmp/cursor-* | awk '{s+=$1} END{print s}')" = 1
           test "$(psql -X -At -h localhost -U postgres -d postgres -c 'select version from tappad_internal.cursor_conciliacion')" = 2
           echo CURSOR_CONCURRENCIA_OK
+      - name: Concurrencia activacion y reversion
+        working-directory: supabase/conciliador-candidato
+        env:
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          db() { psql -X -At -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres "$@"; }
+          db -f fixture_reversion.sql
+          db -c "set session authorization tappad_login_edge; set role tappad_activador_privado; select tappad_internal.registrar_pago_comercial(10,'1003',date_trunc('day',now()),449,'mensual');"
+          db -c "begin; set session authorization tappad_login_edge; set role tappad_activador_privado; select pg_advisory_xact_lock(100); select pg_sleep(1); select tappad_internal.tappad_aplicar_activacion_comercial(100,10,(select id from pagos_tappad where referencia_externa='1003'),date_trunc('day',now()),date_trunc('day',now())+interval '1 month','{\"verificacion_remota\":\"confirmada\",\"entorno\":\"produccion\",\"seller_id\":\"1\",\"payment_id\":\"1003\",\"preapproval_id\":\"mensual\"}'); commit;" > /tmp/act & 
+          a=$!
+          db -c "begin; set session authorization tappad_login_edge; set role tappad_reversion_privada; select pg_advisory_xact_lock(100); select tappad_internal.conciliar_reversion_pago((select id from pagos_tappad where referencia_externa='1003'),10,'refunded','{\"origen\":\"consulta_directa_mercadopago\",\"seller_id\":\"1\",\"payment_id\":\"1003\",\"preapproval_id\":\"mensual\"}'); commit;" > /tmp/rev &
+          b=$!
+          wait "$a"
+          wait "$b"
+          test "$(db -c "select estado from pagos_tappad where referencia_externa='1003'")" = reembolsado
+          test "$(db -c "select count(*) from activaciones_comerciales_tappad a join pagos_tappad p on p.id=a.pago_id where p.referencia_externa='1003'")" = 0
+          test "$(db -c "select estado from acceso_comercial_tappad where cliente_id=100")" = habilitado
+          echo CONCURRENCIA_COMERCIAL_OK
       - name: Reversion SQL y conservacion de datos
         working-directory: supabase/conciliador-candidato
         env:
