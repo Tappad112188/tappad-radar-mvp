@@ -9,6 +9,7 @@ AS $function$
 declare s public.suscripciones_tappad%rowtype; pl public.planes_tappad%rowtype; r public.pagos_tappad%rowtype;
 begin
  if session_user not in ('tappad_login_activacion','tappad_login_edge') or current_user<>'tappad_activador_privado' or p_pid is null or p_pid !~ '^[0-9]{1,32}$' or p_fecha is null or p_fecha>now() or p_monto is null or p_preapproval is null then raise exception 'registro_no_autorizado'; end if;
+ perform pg_catalog.pg_advisory_xact_lock((select cliente_id from public.suscripciones_tappad where id=p_sub));
  select * into strict s from public.suscripciones_tappad where id=p_sub and proveedor_cobro='mercadopago_produccion' and referencia_externa=p_preapproval and estado in ('pendiente','activa','vencida') for update;
  select * into strict pl from public.planes_tappad where id=s.plan_id;
  if not ((pl.id=1 and pl.periodicidad='mensual' and pl.precio_mxn=449) or (pl.id=3 and pl.periodicidad='anual' and pl.precio_mxn=4490)) or p_monto is distinct from pl.precio_mxn then raise exception 'plan_invalido'; end if;
@@ -41,6 +42,7 @@ BEGIN
     OR nullif(p_evidencia->>'seller_id','') IS NULL THEN
    RETURN false;
  END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(p_cliente);
  SELECT * INTO v_sub FROM public.suscripciones_tappad
   WHERE id=p_suscripcion AND cliente_id=p_cliente
   FOR UPDATE;
@@ -49,8 +51,7 @@ BEGIN
     nullif(btrim(v_sub.referencia_externa),'') IS NULL THEN RETURN false; END IF;
  SELECT * INTO v_plan FROM public.planes_tappad WHERE id=v_sub.plan_id;
  IF NOT FOUND OR NOT ((v_plan.id=1 AND v_plan.periodicidad='mensual' AND v_plan.precio_mxn=449) OR (v_plan.id=3 AND v_plan.periodicidad='anual' AND v_plan.precio_mxn=4490)) THEN RETURN false; END IF;
- -- Serializar por cliente y rechazar sustitucion de otra suscripcion.
- PERFORM pg_catalog.pg_advisory_xact_lock(p_cliente);
+ -- Bloqueo adquirido antes de bloquear la suscripcion.
  SELECT * INTO v_acceso FROM public.acceso_comercial_tappad WHERE cliente_id=p_cliente FOR UPDATE;
  IF FOUND AND v_acceso.estado<>'prueba' THEN
    IF v_acceso.suscripcion_id IS DISTINCT FROM p_suscripcion OR v_acceso.estado NOT IN ('habilitado','vencido') THEN RETURN false; END IF;
@@ -92,7 +93,9 @@ BEGIN
  SET suscripcion_id=EXCLUDED.suscripcion_id,estado=EXCLUDED.estado,
  origen=EXCLUDED.origen,habilitado_desde=EXCLUDED.habilitado_desde,
  vigente_hasta=EXCLUDED.vigente_hasta,ultima_verificacion=EXCLUDED.ultima_verificacion,
- actualizado_en=EXCLUDED.actualizado_en;
+ actualizado_en=EXCLUDED.actualizado_en
+ WHERE acceso_comercial_tappad.estado='prueba' OR (acceso_comercial_tappad.suscripcion_id=EXCLUDED.suscripcion_id AND acceso_comercial_tappad.estado IN ('habilitado','vencido') AND acceso_comercial_tappad.vigente_hasta<=EXCLUDED.habilitado_desde);
+ IF NOT FOUND THEN RAISE EXCEPTION 'acceso_concurrente'; END IF;
  RETURN v_activacion IS NOT NULL;
 END;
 $function$;
