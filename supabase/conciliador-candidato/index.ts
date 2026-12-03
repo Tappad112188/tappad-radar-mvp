@@ -74,7 +74,7 @@ Deno.serve(async(req)=>{
  ids.add(id);
  }
  if(!escritura)return {ok:true,estado:revisiones.length?"revision_comercial":"consulta_completada",pagos_verificados:ids.size,revisiones:revisiones.length};
- let aplicados=0,existentes=0,pendientes=0,revertidos=0,revisionPendiente=0;
+ let aplicados=0,existentes=0,pendientes=0,revertidos=0,revisionPendiente=0,historicos=0;
  try{
  for(const r of revisiones){
  if(!["refunded","charged_back"].includes(r.estado)){revisionPendiente++;continue;}
@@ -112,16 +112,18 @@ Deno.serve(async(req)=>{
  const calculo=inicioCiclo(c.fecha,access?.estado==="prueba"||!access?.vigente_hasta?null:new Date(access.vigente_hasta).toISOString(),new Date().toISOString());
  if(calculo.diferido)throw Error("ciclo_diferido");
  const inicio=calculo.inicio;
+ const [agotado]=await tx`select ${inicio}::timestamptz+${plan.intervalo}::interval<=transaction_timestamp() as agotado`;
+ if(agotado.agotado)return "historico_registrado";
  const evidence={verificacion_remota:"confirmada",entorno:"produccion",seller_id:seller,payment_id:c.id,preapproval_id:sid,origen:"consulta_directa_mercadopago"};
  const [a]=await tx`select tappad_internal.tappad_aplicar_activacion_comercial(${clienteId}::bigint,${subId}::bigint,${pay.id}::bigint,${inicio}::timestamptz,${inicio}::timestamptz+${plan.intervalo}::interval,${tx.json(evidence)}::jsonb) as aplicada`;
  if(!a.aplicada)throw Error("activacion");
  return "aplicado";
  });
- if(result==="aplicado")aplicados++;else if(result==="existente")existentes++;else pendientes++;
+ if(result==="aplicado")aplicados++;else if(result==="existente")existentes++;else if(result==="historico_registrado")historicos++;else pendientes++;
  }
 
  }finally{}
- return {ok:true,aplicados,existentes,pendientes,revertidos,revisionPendiente,renovable};
+ return {ok:true,aplicados,existentes,pendientes,revertidos,revisionPendiente,historicos,renovable};
  };
  try{resultados.push(await procesar());}catch{resultados.push({ok:false,estado:"revision"});}
  if(escritura){const avanzado=await sql.begin(async tx=>{await tx`set local role tappad_activador_privado`;const [c]=await tx`select tappad_internal.avanzar_cursor_conciliacion(${version.toString()}::bigint,${subId}::bigint) as ok`;return c.ok;});if(!avanzado)throw Error("cursor_concurrente");version++;}
