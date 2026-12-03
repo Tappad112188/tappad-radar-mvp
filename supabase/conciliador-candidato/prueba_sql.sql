@@ -4,7 +4,7 @@ revoke all on function tappad_internal.tappad_aplicar_activacion_comercial(bigin
 grant execute on function tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text),tappad_internal.tappad_aplicar_activacion_comercial(bigint,bigint,bigint,timestamptz,timestamptz,jsonb) to tappad_activador_privado;
 set session authorization tappad_login_edge;
 set role tappad_activador_privado;
-do $$ declare p bigint; t timestamptz:=transaction_timestamp()-interval '1 day'; begin
+do $historico$ declare p bigint; t timestamptz:=transaction_timestamp()-interval '1 day'; begin
  if not tappad_internal.avanzar_cursor_conciliacion(0,10) or tappad_internal.avanzar_cursor_conciliacion(0,20) then raise exception 'CAS'; end if;
  p:=tappad_internal.registrar_pago_comercial(10,'1001',t,449,'mensual');
  if p<>tappad_internal.registrar_pago_comercial(10,'1001',t,449,'mensual') then raise exception 'duplicado'; end if;
@@ -14,7 +14,7 @@ do $$ declare p bigint; t timestamptz:=transaction_timestamp()-interval '1 day';
  if not tappad_internal.tappad_aplicar_activacion_comercial(200,20,p,t,t+interval '1 year','{"verificacion_remota":"confirmada","entorno":"produccion","seller_id":"1","payment_id":"2001","preapproval_id":"anual"}') then raise exception 'anual'; end if;
  p:=tappad_internal.registrar_pago_comercial(10,'1002',t-interval '3 months',449,'mensual');
  if tappad_internal.tappad_aplicar_activacion_comercial(100,10,p,t,t+interval '1 month','{"verificacion_remota":"confirmada","entorno":"produccion","seller_id":"1","payment_id":"1002","preapproval_id":"mensual"}') then raise exception 'historico activado'; end if;
-end $;
+end $historico$;
 do $seguridad$ begin
  begin
   update public.pagos_tappad set id=default where referencia_externa='1001';
