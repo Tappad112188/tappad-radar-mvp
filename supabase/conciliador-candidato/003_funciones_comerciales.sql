@@ -54,7 +54,7 @@ BEGIN
  -- Bloqueo adquirido antes de bloquear la suscripcion.
  SELECT * INTO v_acceso FROM public.acceso_comercial_tappad WHERE cliente_id=p_cliente FOR UPDATE;
  IF FOUND AND v_acceso.estado<>'prueba' THEN
-   IF v_acceso.suscripcion_id IS DISTINCT FROM p_suscripcion OR v_acceso.estado NOT IN ('habilitado','vencido') THEN RETURN false; END IF;
+   IF v_acceso.suscripcion_id IS DISTINCT FROM p_suscripcion OR v_acceso.estado NOT IN ('habilitado') THEN RETURN false; END IF;
    v_fin_anterior := v_acceso.vigente_hasta;
  END IF;
  -- El periodo se deriva de la periodicidad del plan, no del cliente.
@@ -68,6 +68,7 @@ BEGIN
     OR nullif(btrim(v_pago.referencia_externa),'') IS NULL
     OR v_pago.monto_mxn IS DISTINCT FROM v_plan.precio_mxn
     OR v_pago.fecha_pago IS NULL OR v_pago.fecha_pago > transaction_timestamp()
+    OR v_pago.fecha_pago + CASE v_plan.periodicidad WHEN 'mensual' THEN interval '1 month' WHEN 'anual' THEN interval '1 year' END <= transaction_timestamp()
     OR p_inicio IS DISTINCT FROM greatest(v_pago.fecha_pago,coalesce(v_fin_anterior,v_pago.fecha_pago))
 
     OR p_evidencia->>'payment_id' IS DISTINCT FROM v_pago.referencia_externa
@@ -94,7 +95,7 @@ BEGIN
  origen=EXCLUDED.origen,habilitado_desde=EXCLUDED.habilitado_desde,
  vigente_hasta=EXCLUDED.vigente_hasta,ultima_verificacion=EXCLUDED.ultima_verificacion,
  actualizado_en=EXCLUDED.actualizado_en
- WHERE acceso_comercial_tappad.estado='prueba' OR (acceso_comercial_tappad.suscripcion_id=EXCLUDED.suscripcion_id AND acceso_comercial_tappad.estado IN ('habilitado','vencido') AND acceso_comercial_tappad.vigente_hasta<=EXCLUDED.habilitado_desde);
+ WHERE acceso_comercial_tappad.estado='prueba' OR (acceso_comercial_tappad.suscripcion_id=EXCLUDED.suscripcion_id AND acceso_comercial_tappad.estado IN ('habilitado') AND acceso_comercial_tappad.vigente_hasta<=EXCLUDED.habilitado_desde);
  IF NOT FOUND THEN RAISE EXCEPTION 'acceso_concurrente'; END IF;
  RETURN v_activacion IS NOT NULL;
 END;
