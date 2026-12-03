@@ -148,7 +148,24 @@ def auditar_procedimiento(item):
         )
         # Exigir que se haya capturado al menos un ZIP y un PDF del mismo
         # procedimiento; no considerar la sola presencia de URLs como prueba.
-        if hay_zip and hay_pdf and rutas_validas and not diagnosticos:
+        enlaces = {e.get("url") for e in item.get("enlaces_documentos", [])
+                   if "BASES" in str(e.get("texto", "")).upper() or "BASE DE PROCEDIMIENTO" in str(e.get("texto", "")).upper()}
+        cotejos_bases = [e for e in item.get("cotejos_getfile", []) if e.get("url") in enlaces]
+        hashes_bases = {e.get("sha256") for e in cotejos_bases}
+        duplicados_word = False
+        if len(enlaces) > 1 and {e.get("url") for e in cotejos_bases} == enlaces and len(hashes_bases) == 1:
+            try:
+                duplicados_word = all(
+                    Path(e["ruta"]).suffix.lower() in (".doc", ".docx")
+                    and Path(e["ruta"]).resolve().is_relative_to(BASE.resolve())
+                    and hashlib.sha256(Path(e["ruta"]).read_bytes()).hexdigest() == e["sha256"]
+                    and any(Path(a["ruta"]).resolve() == Path(e["ruta"]).resolve() and a.get("sha256") == e["sha256"] for a in archivos)
+                    for e in cotejos_bases)
+            except (OSError, KeyError, ValueError):
+                duplicados_word = False
+        if duplicados_word:
+            duplicado_confirmado = True
+        if (duplicados_word or (hay_zip and hay_pdf and rutas_validas)) and not diagnosticos:
             errores_pendientes = [e for e in errores_pendientes if e != multiples]
     aviso = "Enlace de bases no confirmado sin sesion"
     docx_verificado = docx_local_integro(item)
