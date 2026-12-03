@@ -40,3 +40,7 @@ insert into mercadopago_intentos_contratacion_tappad values(10,'produccion','cre
 grant update(id) on public.pagos_tappad to tappad_activador_privado;
 create policy tappad_activador_lock_pagos on public.pagos_tappad for update to tappad_activador_privado using(true) with check(false);
 create policy tappad_edge_limite_piloto on public.pagos_tappad as restrictive for all to tappad_activador_privado using(session_user <> 'tappad_login_edge' or (proveedor_cobro='mercadopago_produccion' and exists(select 1 from public.suscripciones_tappad s where s.id=pagos_tappad.suscripcion_id))) with check(session_user <> 'tappad_login_edge' or (proveedor_cobro='mercadopago_produccion' and exists(select 1 from public.suscripciones_tappad s where s.id=pagos_tappad.suscripcion_id)));
+
+create unique index intento_unico_suscripcion_entorno on public.mercadopago_intentos_contratacion_tappad(suscripcion_id,entorno);
+create unique index intento_idempotency_unico on public.mercadopago_intentos_contratacion_tappad(idempotency_key);
+create unique index intento_preapproval_unico on public.mercadopago_intentos_contratacion_tappad(mercadopago_preapproval_id);
