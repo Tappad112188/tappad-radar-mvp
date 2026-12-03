@@ -23,7 +23,7 @@ def evidencia_documental(f, etapa, fuente):
         return False, "origen documental sin pagina ni Word verificable"
     docs = f.get("documentos") or []
     candidatos = [d for d in docs if str(d.get("nombre") or "").lower().endswith((".docx", ".doc"))
-                  and str(d.get("nombre")) in fuente and not d.get("error")]
+                  and str(d.get("nombre")) == fuente.split(" · ", 1)[0] and not d.get("error")]
     if len(candidatos) != 1:
         return False, "documento Word no identificable de forma unica"
     doc = candidatos[0]
@@ -39,6 +39,14 @@ def evidencia_documental(f, etapa, fuente):
         return False, "archivo Word original no encontrado"
     if hashlib.sha256(ruta.read_bytes()).hexdigest() != doc.get("sha256"):
         return False, "hash del documento Word no coincide"
+    reporte = leer("reporte_descargas.json")
+    items = [i for i in reporte.get("procedimientos", []) if i.get("codigo") == codigo]
+    if len(items) != 1 or not any(
+        Path(a.get("ruta") or "").resolve() == ruta.resolve()
+        and a.get("sha256") == doc.get("sha256")
+        for a in items[0].get("archivos", [])
+    ):
+        return False, "Word no corresponde a descarga actual"
     return True, None
 
 def validar(f, auditoria):
