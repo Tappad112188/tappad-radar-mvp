@@ -33,7 +33,7 @@ Deno.serve(async(req)=>{
  if(url.hostname!=="aws-0-us-east-2.pooler.supabase.com"||url.username!=="tappad_login_edge.rgzjrziulhobgjfhwvfw"||url.protocol!=="postgresql:")throw Error("dsn");
  const sql=postgres(dsn,{ssl:"require",prepare:false,max:1,connect_timeout:10,idle_timeout:5});
  try {
- const escritura=false; // Candidato de observacion: escrituras imposibles hasta nueva revision.
+ const escritura=false; // Bloqueo obligatorio hasta validar ambos ordenes de concurrencia y vigencias.
  const cursor=await sql.begin(async tx=>{await tx`set local role tappad_activador_privado`;const [c]=await tx`select ultimo_id::text,version::text from tappad_internal.cursor_conciliacion where id`;if(!c)throw Error("cursor");return c;});
  let version=BigInt(cursor.version);
  type FilaSuscripcion={id:string;cliente_id:string;plan_id:string;referencia_externa:string;periodicidad:string;precio_mxn:string;idempotency_key:string};
@@ -51,7 +51,7 @@ Deno.serve(async(req)=>{
  if(String(p.id)!==sid||String(p.collector_id)!==seller||String(p.external_reference)!==intento)throw Error("identity");
  const accion=evaluarCancelacion(p,{referencia:sid,clave:intento},seller);
  validarContratacion({id:subId,plan_id:String(planId),referencia_externa:sid,proveedor_cobro:"mercadopago_produccion"},[{suscripcion_id:subId,entorno:"produccion",estado:"creado",idempotency_key:intento,mercadopago_preapproval_id:sid}],p,seller);
- if(accion==="registrar_cancelacion"&&escritura)await sql.begin(async tx=>{await tx`set local transaction read write`;const [c]=await tx`select tappad_internal.registrar_cancelacion_externa(${subId}::bigint,${sid},${intento}) as ok`;if(!c.ok)throw Error("cancelacion");});
+ if(accion==="registrar_cancelacion"&&escritura)await sql.begin(async tx=>{const [c]=await tx`select tappad_internal.registrar_cancelacion_externa(${subId}::bigint,${sid},${intento}) as ok`;if(!c.ok)throw Error("cancelacion");});
  if(p.status==="pending")return {ok:true,estado:"esperando_autorizacion"};
  const renovable=p.status==="authorized";
  if(!renovable&&!["cancelled","paused"].includes(p.status))throw Error("estado_suscripcion");
@@ -92,7 +92,7 @@ Deno.serve(async(req)=>{
  });
  if(result==="revertido")revertidos++;else if(result==="sin_registro")revisionPendiente++;
  }
- if((renovable||p.status==="cancelled")&&!revisiones.some(r=>!["refunded","charged_back","rejected","cancelled"].includes(r.estado)))for(const c of candidatos.sort((a,b)=>a.fecha.localeCompare(b.fecha))){
+ if((renovable||p.status==="cancelled"||p.status==="paused")&&!revisiones.some(r=>!["refunded","charged_back","rejected","cancelled"].includes(r.estado)))for(const c of candidatos.sort((a,b)=>a.fecha.localeCompare(b.fecha))){
  const result=await sql.begin(async tx=>{
  await tx`set local role tappad_activador_privado`;
  await tx`set local lock_timeout='5s'`;
