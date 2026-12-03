@@ -1,7 +1,7 @@
 -- Fixture sintetico: no representa todas las politicas productivas.
 revoke all on function tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text) from public;
 revoke all on function tappad_internal.tappad_aplicar_activacion_comercial(bigint,bigint,bigint,timestamptz,timestamptz,jsonb) from public;
-grant execute on all functions in schema tappad_internal to tappad_activador_privado;
+grant execute on function tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text),tappad_internal.tappad_aplicar_activacion_comercial(bigint,bigint,bigint,timestamptz,timestamptz,jsonb) to tappad_activador_privado;
 set session authorization tappad_login_edge;
 set role tappad_activador_privado;
 do $$ declare p bigint; t timestamptz:=transaction_timestamp()-interval '1 day'; begin
@@ -37,4 +37,10 @@ reset session authorization;
 do $$ begin
  if not exists(select 1 from suscripciones_tappad s join acceso_comercial_tappad a on a.suscripcion_id=s.id where s.id=10 and s.estado='activa' and a.estado='habilitado' and s.fin_periodo=a.vigente_hasta and s.renovacion_cancelada_en is not null) then raise exception 'vigencia'; end if;
 end $$;
+do $unicidad$ begin
+ begin
+ insert into public.mercadopago_intentos_contratacion_tappad values(10,'produccion','creado','otra','12345678-1234-1234-1234-123456789abe');
+ raise exception 'duplicado permitido';
+ exception when unique_violation then null; end;
+end $unicidad$;
 select 'SQL_FIXTURE_OK' as resultado;
