@@ -44,3 +44,5 @@ create policy tappad_edge_limite_piloto on public.pagos_tappad as restrictive fo
 create unique index intento_unico_suscripcion_entorno on public.mercadopago_intentos_contratacion_tappad(suscripcion_id,entorno);
 create unique index intento_idempotency_unico on public.mercadopago_intentos_contratacion_tappad(idempotency_key);
 create unique index intento_preapproval_unico on public.mercadopago_intentos_contratacion_tappad(mercadopago_preapproval_id);
+
+alter table public.acceso_comercial_tappad add check(estado in ('sin_verificar','habilitado','suspendido','prueba'));
