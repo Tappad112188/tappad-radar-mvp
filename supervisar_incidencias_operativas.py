@@ -31,7 +31,7 @@ def detect(rows,now):
         elif c=="Renovaciones":
             for day in (now.date()-timedelta(days=1),now.date()):
                 slot=datetime.combine(day,datetime.min.time(),Z).replace(hour=8,minute=35)
-                end=slot+timedelta(hours=2)
+                end=slot+timedelta(hours=4)
                 if slot<datetime(2026,12,2,8,35,tzinfo=Z) or end>now: continue
                 if not any(slot<=date(r["registrado_en"])<=end for r in events):
                     add(c,c+":horario:"+slot.isoformat(),"sin_telemetria","Sin resultado diario de renovaciones")
@@ -39,7 +39,7 @@ def detect(rows,now):
             for day in (now.date()-timedelta(days=1),now.date()):
                 for hour in (8,13,18):
                     slot=datetime.combine(day,datetime.min.time(),Z).replace(hour=hour)
-                    end=slot+timedelta(minutes=60)
+                    end=slot+timedelta(minutes=180 if c=='ComprasMX' else 60)
                     if slot<START or end>now: continue
                     if not any(slot<=date(r["registrado_en"])<=end for r in events):
                         add(c,c+":horario:"+slot.isoformat(),"sin_telemetria","Sin evento en ventana programada "+slot.isoformat())
