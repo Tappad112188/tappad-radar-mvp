@@ -19,6 +19,8 @@ def message(i):
 
 def deliver(i,smtp,call=api):
     ident=i["id"]
+    vigente=call("incidencias_operativas_tappad","select=id&id=eq."+str(ident)+"&recuperado_en=is.null&estado_gestion=neq.resuelta")
+    if not vigente: return False
     reserved=call("avisos_administrativos_tappad","on_conflict=incidencia_id",{"incidencia_id":ident})
     if not reserved: return False
     try:
@@ -33,7 +35,7 @@ def deliver(i,smtp,call=api):
 def main():
     if os.environ["SMTP_USER"].strip().lower()!=DEST: raise RuntimeError("Remitente no autorizado")
     # Buscar pendientes sin volver a enviar reservas previas, incluso inciertas.
-    pending=api("incidencias_operativas_tappad","select=id,componente,tipo,detalle,detectado_en,avisos_administrativos_tappad()&avisos_administrativos_tappad=is.null&order=id.asc&limit=20")
+    pending=api("incidencias_operativas_tappad","select=id,componente,tipo,detalle,detectado_en,avisos_administrativos_tappad()&avisos_administrativos_tappad=is.null&recuperado_en=is.null&estado_gestion=neq.resuelta&order=id.asc&limit=20")
     if not pending: print("Sin avisos pendientes");return
     with smtplib.SMTP_SSL("smtp.gmail.com",465,timeout=25,context=ssl.create_default_context()) as smtp:
         smtp.login(DEST,os.environ["SMTP_APP_PASSWORD"])
