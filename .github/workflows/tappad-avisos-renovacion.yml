@@ -14,6 +14,21 @@ jobs:
     environment: conciliacion-piloto-automatica
     timeout-minutes: 15
     steps:
+      - name: Capturar cron original
+        if: github.event_name == 'schedule'
+        env:
+          CRON_ORIGINAL: ${{ github.event.schedule }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tappad-cron"
+          printf '%s' "$CRON_ORIGINAL" > "$RUNNER_TEMP/tappad-cron/cron.txt"
+      - name: Publicar evidencia de programacion
+        if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tappad-cron-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tappad-cron/cron.txt
+          retention-days: 3
+          if-no-files-found: error
       - uses: actions/checkout@v4
         with:
           ref: 7427655b169720623fefce2a86d4acf1d49a9167
