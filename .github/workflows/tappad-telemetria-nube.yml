@@ -25,16 +25,24 @@ jobs:
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          STARTED_AT: ${{ github.event.workflow_run.run_started_at }}
+          UPDATED_AT: ${{ github.event.workflow_run.updated_at }}
+          EVENT_TYPE: ${{ github.event.workflow_run.event }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           python - <<'PY'
           import os
-          from registrar_ejecucion_operativa import registrar
+          import json, urllib.request
           names={"TAPPAD Radar - importacion programada ComprasMX":"ComprasMX","Conciliacion automatica piloto":"Conciliador Mercado Pago","TAPPAD Radar - avisos de renovacion":"Renovaciones"}
           component=names[os.environ["WORKFLOW_NAME"]]
           state={"success":"exitoso","cancelled":"cancelado"}.get(os.environ["CONCLUSION"],"fallido")
           try:
-              registrar(component,"github:"+os.environ["RUN_ID"]+":"+os.environ["RUN_ATTEMPT"],state)
+              key=os.environ["SUPABASE_ADMIN_KEY"]
+              body=dict(componente=component,referencia="github:"+os.environ["RUN_ID"]+":"+os.environ["RUN_ATTEMPT"],estado=state,creado_origen_en=os.environ["CREATED_AT"] or None,iniciado_origen_en=os.environ["STARTED_AT"] or None,finalizado_origen_en=os.environ["UPDATED_AT"] or None,evento_origen=os.environ["EVENT_TYPE"] or None)
+              req=urllib.request.Request(os.environ["SUPABASE_URL"].rstrip("/")+"/rest/v1/ejecuciones_operativas_tappad?on_conflict=componente,referencia,estado",data=json.dumps(body).encode(),headers={"apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json","Prefer":"resolution=ignore-duplicates,return=minimal"},method="POST")
+              with urllib.request.urlopen(req,timeout=20) as response:
+                  if response.status not in (200,201,204): raise RuntimeError("Registro no confirmado")
           except Exception:
               raise SystemExit("No fue posible registrar resultado operativo")
           print("Resultado operativo registrado")
