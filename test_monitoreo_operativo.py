@@ -6,8 +6,12 @@ class Tests(unittest.TestCase):
     def test_window(self):
         self.assertFalse(detect([],datetime(2026,12,1,18,30,tzinfo=Z)))
         r=detect([],datetime(2026,12,1,19,1,tzinfo=Z))
-        self.assertEqual(len(r),3)
-        self.assertEqual(len({x["clave"] for x in r}),3)
+        self.assertEqual(len(r),2)
+        self.assertEqual(len({x["clave"] for x in r}),2)
+    def test_cloud_grace(self):
+        r=detect([],datetime(2026,12,2,11,1,tzinfo=Z))
+        self.assertTrue(any(x["clave"]=="ComprasMX:horario:2026-12-02T08:00:00-06:00" for x in r))
+        self.assertFalse(any(x["clave"]=="Renovaciones:horario:2026-12-02T08:35:00-06:00" for x in r))
     def test_technical_excluded(self):
         row=dict(componente="SECOP Coahuila",referencia="prueba-tecnica:x",estado="exitoso",registrado_en="2026-12-01T18:20:00-06:00")
         self.assertEqual(detect([row],datetime(2026,12,1,19,1,tzinfo=Z)),detect([],datetime(2026,12,1,19,1,tzinfo=Z)))
