@@ -20,7 +20,8 @@ class Tests(unittest.TestCase):
                 self.n+=1
                 assert m["To"]==DEST
                 return {}
-        def call(table,q,body,method=None):
+        def call(table,q,body=None,method=None):
+            if table=='incidencias_operativas_tappad': return [i]
             if method=="PATCH": records.update(body);return [records]
             if records:return []
             records.update(body);return [records]
@@ -29,4 +30,11 @@ class Tests(unittest.TestCase):
         self.assertFalse(deliver(i,smtp,call))
         self.assertEqual(smtp.n,1)
         self.assertEqual(records["estado"],"enviado")
+    def test_recovered(self):
+        def call(table,q,body=None,method=None):
+            self.assertEqual(table,"incidencias_operativas_tappad")
+            self.assertIn("recuperado_en=is.null",q)
+            self.assertIn("estado_gestion=neq.resuelta",q)
+            return []
+        self.assertFalse(deliver({"id":1},None,call))
 if __name__=="__main__": unittest.main()
