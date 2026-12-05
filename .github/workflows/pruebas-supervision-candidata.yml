@@ -1,0 +1,20 @@
+name: Pruebas supervision candidata
+on:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths:
+      - '.github/workflows/pruebas-supervision-candidata.yml'
+      - 'test_monitoreo_operativo.py'
+      - 'supervisar_incidencias_operativas.py'
+      - 'enviar_avisos_administrativos.py'
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_monitoreo_operativo
