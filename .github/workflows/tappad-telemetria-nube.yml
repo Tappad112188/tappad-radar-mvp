@@ -8,6 +8,7 @@ on:
     types: [completed]
 permissions:
   contents: read
+  actions: read
 jobs:
   registrar:
     if: ${{ github.event.workflow_run.head_branch == 'main' }}
@@ -18,10 +19,20 @@ jobs:
         with:
           ref: 1161a0e744891d0608dd2d0a89a1233aade9ee8f
           persist-credentials: false
+      - name: Recuperar evidencia cron
+        if: github.event.workflow_run.event == 'schedule'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          name: tappad-cron-${{ github.event.workflow_run.run_attempt }}
+          path: ${{ runner.temp }}/tappad-cron
       - name: Registrar resultado sin ejecutar procesos comerciales
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+          CRON_FILE: ${{ runner.temp }}/tappad-cron/cron.txt
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
@@ -34,12 +45,27 @@ jobs:
           python - <<'PY'
           import os
           import json, urllib.request
+          from pathlib import Path
+          from datetime import datetime, timedelta
           names={"TAPPAD Radar - importacion programada ComprasMX":"ComprasMX","Conciliacion automatica piloto":"Conciliador Mercado Pago","TAPPAD Radar - avisos de renovacion":"Renovaciones"}
           component=names[os.environ["WORKFLOW_NAME"]]
           state={"success":"exitoso","cancelled":"cancelado"}.get(os.environ["CONCLUSION"],"fallido")
           try:
               key=os.environ["SUPABASE_ADMIN_KEY"]
               body=dict(componente=component,referencia="github:"+os.environ["RUN_ID"]+":"+os.environ["RUN_ATTEMPT"],estado=state,creado_origen_en=os.environ["CREATED_AT"] or None,iniciado_origen_en=os.environ["STARTED_AT"] or None,finalizado_origen_en=os.environ["UPDATED_AT"] or None,evento_origen=os.environ["EVENT_TYPE"] or None)
+              allowed={"ComprasMX":{"0 14 * * *","0 19 * * *","0 0 * * *"},"Renovaciones":{"35 14 * * *"}}
+              path=Path(os.environ["CRON_FILE"])
+              if body["evento_origen"]=="schedule" and path.is_file() and path.stat().st_size<=64:
+                  cron=path.read_text(encoding="utf-8").strip()
+                  if cron in allowed.get(component,set()):
+                      body["cron_origen"]=cron
+                      created=datetime.fromisoformat(body["creado_origen_en"].replace("Z","+00:00"))
+                      minute,hour=map(int,cron.split()[:2])
+                      slot=created.replace(hour=hour,minute=minute,second=0,microsecond=0)
+                      if slot>created: slot-=timedelta(days=1)
+                      # Fecha candidata, no evidencia exacta del instante programado.
+                      # No acreditar programado_en sin una fuente autoritativa.
+                      print("Cron original confirmado; fecha candidata:",slot.isoformat())
               req=urllib.request.Request(os.environ["SUPABASE_URL"].rstrip("/")+"/rest/v1/ejecuciones_operativas_tappad?on_conflict=componente,referencia,estado",data=json.dumps(body).encode(),headers={"apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json","Prefer":"resolution=ignore-duplicates,return=minimal"},method="POST")
               with urllib.request.urlopen(req,timeout=20) as response:
                   if response.status not in (200,201,204): raise RuntimeError("Registro no confirmado")
