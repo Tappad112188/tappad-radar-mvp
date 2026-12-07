@@ -1,14 +1,6 @@
 name: TAPPAD Radar - importacion programada ComprasMX
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/actualizar_licitaciones.yml'
-  schedule:
-    - cron: '0 14 * * *'
-    - cron: '0 19 * * *'
-    - cron: '0 0 * * *'
 permissions:
   contents: read
 concurrency:
