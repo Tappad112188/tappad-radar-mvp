@@ -1,0 +1,24 @@
+name: TAPPAD - prueba programador Supabase
+on:
+  workflow_dispatch:
+    inputs:
+      turno:
+        required: true
+        type: string
+permissions: {}
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validar turno sin efectos comerciales
+        env:
+          TURNO: ${{ inputs.turno }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          t=datetime.fromisoformat(os.environ["TURNO"])
+          assert t.tzinfo is not None
+          print("PROGRAMADOR_OK",t.isoformat())
+          PY
