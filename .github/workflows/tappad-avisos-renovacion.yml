@@ -1,7 +1,5 @@
 name: TAPPAD Radar - avisos de renovacion
 on:
-  schedule:
-    - cron: '35 14 * * *'
   workflow_dispatch:
 permissions:
   contents: read
