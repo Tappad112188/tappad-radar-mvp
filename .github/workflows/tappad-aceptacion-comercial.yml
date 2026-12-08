@@ -271,3 +271,64 @@ jobs:
                       smtp.assert_not_called()
                   print('COMPRASMX_SQL_ESTADO_OK',fase)
           PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar interfaces con estados SQL del mismo cliente
+        run: |
+          npm install --no-save @playwright/test@1.51.1
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 --directory docs &
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('tests/portal-browser.spec.mjs')
+          s=p.read_text()
+          s=s.replace("let user=null;let linked=false;", "let user=null;let linked=false;")
+          s=s.replace("linked=true;return ok(1)", "linked=true;return ok(200)").replace("cliente_id:1,rol:", "cliente_id:200,rol:").replace("id:1,cliente_id:1,estado:'activa'", "id:20,cliente_id:200,estado:'activa'")
+          s=s.replace("await expect(page.locator('#lista-giros')).toContainText('limpieza');", "await expect(page.locator('#lista-giros')).toContainText('limpieza');")
+          p=Path('tests/portal-traza-ci.spec.mjs')
+          p.write_text(s)
+          PY
+          cat > tests/admin-traza-ci.spec.mjs <<'JS'
+          import {test,expect} from '@playwright/test';
+          import {readFileSync} from 'node:fs';
+          test('panel administrativo: estados y relaciones SQL del cliente 200',async({page})=>{
+            const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            let datos;
+            const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
+            await page.route('https://rgzjrziulhobgjfhwvfw.supabase.co/**',async r=>{
+              const u=new URL(r.request().url());
+              const send=x=>r.fulfill({json:x,headers:cors});
+              if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+              if(u.pathname.includes('/auth/v1/token'))return send({access_token:'fixture'});
+              const seccion=u.searchParams.get('seccion');
+              if(seccion==='identidad')return send({administrador:true});
+              if(seccion==='resumen'||seccion==='finanzas')return send({ok:true,resumen:{}});
+              const tablas={suscripciones:'suscripciones_tappad',accesos:'acceso_comercial_tappad',pagos:'pagos_tappad',activaciones:'activaciones_comerciales_tappad'};
+              if(seccion==='clientes')return send({ok:true,datos:[{id:200,empresa:'CI'}],siguiente:null});
+              if(!tablas[seccion])throw Error('Seccion inesperada '+seccion);
+              return send({ok:true,datos:datos[tablas[seccion]]||[],siguiente:null});
+            });
+            for(const fase of ['activo','vencido','renovado']){
+              datos=JSON.parse(readFileSync('/tmp/'+fase+'.json','utf8'));
+              const sub=datos.suscripciones_tappad[0];
+              expect(sub.cliente_id).toBe(200);expect(sub.id).toBe(20);
+              expect(sub.estado).toBe(fase==='vencido'?'vencida':'activa');
+              await page.goto('http://127.0.0.1:8765/panel-administrativo.html');
+              await page.locator('#email').fill('admin@example.invalid');
+              await page.locator('#password').fill('Fixture123456');
+              await page.locator('#form button').click();
+              await expect(page.locator('#body')).toContainText('200');
+              for(const [seccion,tabla] of Object.entries({suscripciones:'suscripciones_tappad',accesos:'acceso_comercial_tappad',pagos:'pagos_tappad',activaciones:'activaciones_comerciales_tappad'})){
+                await page.locator('#nav button[data-section="'+seccion+'"]').click();
+                await expect(page.locator('#heading')).not.toBeEmpty();
+                await expect(page.locator('#body tr')).toHaveCount(datos[tabla].length);
+                await expect(page.locator('#body')).toContainText('20');
+                if(seccion==='suscripciones')await expect(page.locator('#body')).toContainText(sub.estado);
+              }
+              console.log('ADMIN_SQL_ESTADO_OK',fase);
+            }
+            expect(errors).toEqual([]);
+          });
+          JS
+          npx playwright test tests/admin-traza-ci.spec.mjs tests/portal-traza-ci.spec.mjs --workers=1
