@@ -1,0 +1,144 @@
+name: TAPPAD - Aceptacion comercial consolidada
+on:
+  push:
+    branches: [desarrollo-registro-proveedores]
+    paths: ['.github/workflows/tappad-aceptacion-comercial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tappad-aceptacion-comercial
+  cancel-in-progress: false
+jobs:
+  postgres-aislado:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_temporal
+          POSTGRES_DB: tappad_ci_pruebas
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tappad_ci_pruebas"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TAPPAD_TEST_POSTGRES_DSN: postgresql://postgres:postgres_ci_temporal@localhost:5432/tappad_ci_pruebas
+      TAPPAD_HABILITAR_REVERSION_PRODUCCION: 'NO'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar cliente PostgreSQL para pruebas
+        run: python -m pip install 'psycopg[binary]>=3.2,<4'
+      - name: Validar compuertas de lanzamiento sin red
+        run: python -m unittest discover -s tests -p 'test_gate_lanzamiento_comercial.py' -v
+      - name: Probar migraciones y permisos en PostgreSQL efimero
+        run: python -m unittest discover -s tests -p 'test_migracion_reversion_postgres_aislada.py' -v
+      - name: Validar identidad y seguridad del worker sin red
+        run: python -m unittest discover -s tests -p 'test_conciliar_reversion_privada_postgres.py' -v
+      - name: Validar activacion privada sin red
+        run: python -m unittest discover -s tests -p 'test_activacion_privada_postgres.py' -v
+      - name: Reiniciar base efimera para las pruebas de integracion
+        run: |
+          PGPASSWORD=postgres_ci_temporal psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE tappad_ci_pruebas WITH (FORCE);'
+          PGPASSWORD=postgres_ci_temporal psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tappad_ci_pruebas;'
+      - name: Ejecutar integracion real con API simulada
+        run: python -m unittest discover -s tests -p 'test_integracion_reversion_postgres_real.py' -v
+      - name: Reiniciar base para migracion activacion
+        run: |
+          PGPASSWORD=postgres_ci_temporal psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE tappad_ci_pruebas WITH (FORCE);'
+          PGPASSWORD=postgres_ci_temporal psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tappad_ci_pruebas;'
+      - name: Probar migracion invoker y RLS de activacion
+        run: python -m unittest discover -s tests -p 'test_migracion_activacion_invoker.py' -v
+      - name: Reiniciar base para concurrencia piloto
+        run: |
+          PGPASSWORD=postgres_ci_temporal psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE tappad_ci_pruebas WITH (FORCE);'
+          PGPASSWORD=postgres_ci_temporal psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tappad_ci_pruebas;'
+      - name: Probar concurrencia de registro y activacion piloto
+        run: python -m unittest discover -s tests -p 'test_concurrencia_piloto.py' -v
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 &
+          npx playwright test tests/portal-browser.spec.mjs --workers=1
+
+  extremo-a-extremo:
+    needs: [postgres-aislado, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validar controles comerciales y de calendario
+        run: |
+          python -m unittest -v test_compuerta_alertas_tappad test_bloqueo_calendario_entrega test_compuerta_comprasmx_fechas test_entrega_automatica_comprasmx_segura
+          python -m unittest discover -s tests -p 'test_acceso_comercial_secop.py' -v
+          python -m unittest discover -s tests -p 'test_activacion_privada_postgres.py' -v
+      - name: Verificar precondiciones comerciales reales sin escrituras
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+        run: |
+          python - <<'PY'
+          import os,json
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlencode
+          base=os.environ["SUPABASE_URL"].rstrip("/")+"/rest/v1/"
+          key=os.environ["SUPABASE_ADMIN_KEY"]
+          def get(table,params):
+              req=Request(base+table+"?"+urlencode(params),headers={"apikey":key,"Authorization":"Bearer "+key})
+              with urlopen(req,timeout=30) as r:return json.load(r)
+          clientes=get("clientes",{"select":"id,activo,correo","id":"in.(1,4)"})
+          assert len(clientes)==2 and all(x["activo"] for x in clientes)
+          accesos=get("acceso_comercial_tappad",{"select":"cliente_id,estado","cliente_id":"in.(1,4)"})
+          assert not any(x["estado"]=="habilitado" for x in accesos),"No enviar piloto si hay acceso comercial habilitado"
+          subs=get("suscripciones_tappad",{"select":"cliente_id,estado","cliente_id":"in.(1,4)"})
+          assert not any(x["estado"]=="activa" for x in subs),"No enviar piloto a suscripcion comercial activa"
+          historial=get("notificaciones_enviadas",{"select":"cliente_id,licitacion_id","limit":"10000"})
+          claves=[(x["cliente_id"],x["licitacion_id"]) for x in historial]
+          assert len(claves)==len(set(claves)),"Historial con duplicados"
+          print("COMERCIAL FAIL-CLOSED OK | 2 clientes piloto sin acceso productivo | duplicados:",len(claves)-len(set(claves)))
+          PY
+      - name: Preparar logotipo corporativo PNG
+        run: |
+          python -m pip install 'cairosvg==2.8.2'
+          python - <<'PY'
+          import cairosvg
+          from pathlib import Path
+          p=Path("assets")
+          cairosvg.svg2png(url=str(p/"logo_tappad.svg"),write_to=str(p/"logo_tappad.png"),output_width=330,output_height=330)
+          assert (p/"logo_tappad.png").read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))
+          PY
+      - name: Prueba real de fuentes, matching, calendario, HTML y SMTP en buzones cerrados
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          TAPPAD_PRUEBA_AISLADA: SI
+          TAPPAD_PRUEBA_ENVIAR: SI
+        run: python prueba_e2e_aislada_20261113.py
+      - name: Resumen de alcance
+        if: always()
+        run: |
+          echo "## Prueba general TAPPAD Radar" >> "$GITHUB_STEP_SUMMARY"
+          echo "Validacion comercial, duplicados, 2 fuentes, 4 oportunidades, calendario, plantilla y SMTP piloto." >> "$GITHUB_STEP_SUMMARY"
+          echo "Sin ejecucion de extractores SECOP Windows ni activacion de cobros de produccion." >> "$GITHUB_STEP_SUMMARY"
