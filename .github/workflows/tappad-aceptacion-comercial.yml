@@ -288,6 +288,10 @@ jobs:
           s=s.replace("await expect(page.locator('#lista-giros')).toContainText('limpieza');", "await expect(page.locator('#lista-giros')).toContainText('limpieza');")
           s=s.replace("rpc:async()=>{linked=true;return ok(200)}", "rpc:async(name)=>{if(name==='tappad_mis_nombres_empresas')return ok([{id:200,empresa:'CI'}]);if(name==='tappad_registrar_cliente'){linked=true;return ok(200)};throw Error('RPC inesperada '+name)}")
           s=s.replace("await expect(page.locator('#lista-giros')).toContainText('limpieza');", "await expect(page.locator('#empresa')).toHaveValue('200');await expect(page.locator('#lista-giros')).toContainText('limpieza');")
+          old="await expect(page.locator('[data-plan=\"1\"]')).toBeEnabled();await expect(page.locator('[data-plan=\"3\"]')).toBeEnabled();"
+          new="await expect(page.locator('[data-plan=\"1\"]')).toBeDisabled();await expect(page.locator('[data-plan=\"3\"]')).toBeDisabled();await expect(page.locator('#legal-status')).toContainText('Contratación pendiente de aprobación legal.');"
+          assert old in s
+          s=s.replace(old,new)
           p=Path('tests/portal-traza-ci.spec.mjs')
           p.write_text(s)
           PY
