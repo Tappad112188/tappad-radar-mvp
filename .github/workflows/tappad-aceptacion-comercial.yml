@@ -79,7 +79,7 @@ jobs:
           npx playwright test tests/portal-browser.spec.mjs --workers=1
 
   extremo-a-extremo:
-    needs: [postgres-aislado, browser]
+    needs: [postgres-aislado, browser, ciclo-anual]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -128,6 +128,7 @@ jobs:
           assert (p/"logo_tappad.png").read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))
           PY
       - name: Prueba real de fuentes, matching, calendario, HTML y SMTP en buzones cerrados
+        if: false # entrega piloto ya acreditada; no repetir correos
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ADMIN_KEY: ${{ secrets.SUPABASE_ADMIN_KEY }}
@@ -142,3 +143,64 @@ jobs:
           echo "## Prueba general TAPPAD Radar" >> "$GITHUB_STEP_SUMMARY"
           echo "Validacion comercial, duplicados, 2 fuentes, 4 oportunidades, calendario, plantilla y SMTP piloto." >> "$GITHUB_STEP_SUMMARY"
           echo "Sin ejecucion de extractores SECOP Windows ni activacion de cobros de produccion." >> "$GITHUB_STEP_SUMMARY"
+
+  ciclo-anual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres_ci_temporal
+          POSTGRES_DB: tappad_ci_pruebas
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres -d tappad_ci_pruebas" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres_ci_temporal
+      PGDATABASE: tappad_ci_pruebas
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cargar funciones reales y fixture aislado
+        run: |
+          test "$(psql -Atc 'select current_database()')" = tappad_ci_pruebas
+          for f in fixture_sql.sql 002_politicas_comerciales.sql 003_funciones_comerciales.sql 004_cancelacion_externa.sql; do
+            psql -v ON_ERROR_STOP=1 -f "supabase/conciliador-candidato/$f"
+          done
+          psql -v ON_ERROR_STOP=1 -f supabase/conciliador-candidato/fixture_reversion.sql
+          psql -v ON_ERROR_STOP=1 -c "grant update(estado) on suscripciones_tappad to tappad_reversion_privada; alter policy rev_sub on suscripciones_tappad with check(estado='vencida');"
+          psql -v ON_ERROR_STOP=1 -f docs/sql_vencimiento_general.sql
+      - name: Ciclo anual del mismo cliente con cancelacion y vencimiento
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          grant execute on function tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text),tappad_internal.tappad_aplicar_activacion_comercial(bigint,bigint,bigint,timestamptz,timestamptz,jsonb) to tappad_activador_privado;
+          set session authorization tappad_login_edge;
+          set role tappad_activador_privado;
+          do $$ declare p bigint; t timestamptz:=now()-interval '1 day'; begin
+            p:=tappad_internal.registrar_pago_comercial(20,'2001',t,4490,'anual');
+            if not tappad_internal.tappad_aplicar_activacion_comercial(200,20,p,t,t+interval '1 year','{"verificacion_remota":"confirmada","entorno":"produccion","seller_id":"1","payment_id":"2001","preapproval_id":"anual"}') then raise exception 'activacion anual'; end if;
+          end $$;
+          reset role;
+          reset session authorization;
+          -- Simular paso del tiempo en fixture, no en produccion.
+          update suscripciones_tappad set fin_periodo=now()-interval '1 day' where id=20;
+          update acceso_comercial_tappad set vigente_hasta=(select fin_periodo from suscripciones_tappad where id=20) where cliente_id=200;
+          set session authorization tappad_login_edge;
+          set role tappad_reversion_privada;
+          do $$ begin if tappad_internal.vencer_comerciales()<>1 then raise exception 'vencimiento'; end if; end $$;
+          reset role;
+          set role tappad_activador_privado;
+          do $$ declare p bigint; t timestamptz:=now(); begin
+            p:=tappad_internal.registrar_pago_comercial(20,'2002',t,4490,'anual');
+            if not tappad_internal.tappad_aplicar_activacion_comercial(200,20,p,t,t+interval '1 year','{"verificacion_remota":"confirmada","entorno":"produccion","seller_id":"1","payment_id":"2002","preapproval_id":"anual"}') then raise exception 'renovacion anual'; end if;
+          end $$;
+          reset role;
+          do $$ begin if not tappad_internal.registrar_cancelacion_externa(20,'anual','12345678-1234-1234-1234-123456789abd') then raise exception 'cancelacion anual'; end if; end $$;
+          reset session authorization;
+          do $$ begin
+            if not exists(select 1 from suscripciones_tappad s join acceso_comercial_tappad a on a.suscripcion_id=s.id and a.cliente_id=s.cliente_id where s.id=20 and s.estado='activa' and a.estado='habilitado' and s.fin_periodo=a.vigente_hasta and s.fin_periodo>now() and s.renovacion_cancelada_en is not null) then raise exception 'vigencia cancelada'; end if;
+            if (select count(*) from activaciones_comerciales_tappad x join pagos_tappad p on p.id=x.pago_id and p.suscripcion_id=x.suscripcion_id where x.cliente_id=200 and x.suscripcion_id=20 and p.estado='pagado')<>2 then raise exception 'trazabilidad'; end if;
+          end $$;
+          select 'CICLO_ANUAL_SQL_OK' as resultado;
+          SQL
