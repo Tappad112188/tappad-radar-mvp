@@ -145,7 +145,7 @@ jobs:
           echo "Sin ejecucion de extractores SECOP Windows ni activacion de cobros de produccion." >> "$GITHUB_STEP_SUMMARY"
 
   ciclo-anual:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
