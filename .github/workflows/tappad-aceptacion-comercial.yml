@@ -286,6 +286,8 @@ jobs:
           s=s.replace("let user=null;let linked=false;", "let user=null;let linked=false;")
           s=s.replace("linked=true;return ok(1)", "linked=true;return ok(200)").replace("cliente_id:1,rol:", "cliente_id:200,rol:").replace("id:1,cliente_id:1,estado:'activa'", "id:20,cliente_id:200,estado:'activa'")
           s=s.replace("await expect(page.locator('#lista-giros')).toContainText('limpieza');", "await expect(page.locator('#lista-giros')).toContainText('limpieza');")
+          s=s.replace("rpc:async()=>{linked=true;return ok(200)}", "rpc:async(name)=>{if(name==='tappad_mis_nombres_empresas')return ok([{id:200,empresa:'CI'}]);if(name==='tappad_registrar_cliente'){linked=true;return ok(200)};throw Error('RPC inesperada '+name)}")
+          s=s.replace("await expect(page.locator('#lista-giros')).toContainText('limpieza');", "await expect(page.locator('#empresa')).toHaveValue('200');await expect(page.locator('#lista-giros')).toContainText('limpieza');")
           p=Path('tests/portal-traza-ci.spec.mjs')
           p.write_text(s)
           PY
