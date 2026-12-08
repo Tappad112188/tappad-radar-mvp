@@ -141,7 +141,7 @@ jobs:
         if: always()
         run: |
           echo "## Prueba general TAPPAD Radar" >> "$GITHUB_STEP_SUMMARY"
-          echo "Validacion comercial, duplicados, 2 fuentes, 4 oportunidades, calendario, plantilla y SMTP piloto." >> "$GITHUB_STEP_SUMMARY"
+          echo "Validacion comercial y duplicados; SMTP y fuentes piloto omitidos en esta ejecucion." >> "$GITHUB_STEP_SUMMARY"
           echo "Sin ejecucion de extractores SECOP Windows ni activacion de cobros de produccion." >> "$GITHUB_STEP_SUMMARY"
 
   ciclo-anual:
@@ -173,7 +173,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f docs/sql_vencimiento_general.sql
       - name: Ciclo anual del mismo cliente con cancelacion y vencimiento
         run: |
-          psql -v ON_ERROR_STOP=1 <<'SQL'
+          psql -At -v ON_ERROR_STOP=1 <<'SQL'
           grant execute on function tappad_internal.registrar_pago_comercial(bigint,text,timestamptz,numeric,text),tappad_internal.tappad_aplicar_activacion_comercial(bigint,bigint,bigint,timestamptz,timestamptz,jsonb) to tappad_activador_privado;
           set session authorization tappad_login_edge;
           set role tappad_activador_privado;
@@ -183,6 +183,9 @@ jobs:
           end $$;
           reset role;
           reset session authorization;
+          \o /tmp/activo.json
+          select json_build_object('acceso_comercial_tappad',(select json_agg(a) from acceso_comercial_tappad a where cliente_id=200),'suscripciones_tappad',(select json_agg(s) from suscripciones_tappad s where id=20),'activaciones_comerciales_tappad',(select json_agg(a) from activaciones_comerciales_tappad a where cliente_id=200),'pagos_tappad',(select json_agg(p) from pagos_tappad p where suscripcion_id=20));
+          \o
           -- Simular paso del tiempo en fixture, no en produccion.
           update suscripciones_tappad set fin_periodo=now()-interval '1 day' where id=20;
           update acceso_comercial_tappad set vigente_hasta=(select fin_periodo from suscripciones_tappad where id=20) where cliente_id=200;
@@ -190,8 +193,13 @@ jobs:
           set role tappad_reversion_privada;
           do $$ begin if tappad_internal.vencer_comerciales()<>1 then raise exception 'vencimiento'; end if; end $$;
           reset role;
+          reset session authorization;
+          \o /tmp/vencido.json
+          select json_build_object('acceso_comercial_tappad',(select json_agg(a) from acceso_comercial_tappad a where cliente_id=200),'suscripciones_tappad',(select json_agg(s) from suscripciones_tappad s where id=20),'activaciones_comerciales_tappad',(select json_agg(a) from activaciones_comerciales_tappad a where cliente_id=200),'pagos_tappad',(select json_agg(p) from pagos_tappad p where suscripcion_id=20));
+          \o
+          set session authorization tappad_login_edge;
           set role tappad_activador_privado;
-          do $$ declare p bigint; t timestamptz:=now(); begin
+          do $ declare p bigint; t timestamptz:=now(); begin
             p:=tappad_internal.registrar_pago_comercial(20,'2002',t,4490,'anual');
             if not tappad_internal.tappad_aplicar_activacion_comercial(200,20,p,t,t+interval '1 year','{"verificacion_remota":"confirmada","entorno":"produccion","seller_id":"1","payment_id":"2002","preapproval_id":"anual"}') then raise exception 'renovacion anual'; end if;
           end $$;
@@ -202,5 +210,28 @@ jobs:
             if not exists(select 1 from suscripciones_tappad s join acceso_comercial_tappad a on a.suscripcion_id=s.id and a.cliente_id=s.cliente_id where s.id=20 and s.estado='activa' and a.estado='habilitado' and s.fin_periodo=a.vigente_hasta and s.fin_periodo>now() and s.renovacion_cancelada_en is not null) then raise exception 'vigencia cancelada'; end if;
             if (select count(*) from activaciones_comerciales_tappad x join pagos_tappad p on p.id=x.pago_id and p.suscripcion_id=x.suscripcion_id where x.cliente_id=200 and x.suscripcion_id=20 and p.estado='pagado')<>2 then raise exception 'trazabilidad'; end if;
           end $$;
+          \o /tmp/renovado.json
+          select json_build_object('acceso_comercial_tappad',(select json_agg(a) from acceso_comercial_tappad a where cliente_id=200),'suscripciones_tappad',(select json_agg(s) from suscripciones_tappad s where id=20),'activaciones_comerciales_tappad',(select json_agg(a) from activaciones_comerciales_tappad a where cliente_id=200),'pagos_tappad',(select json_agg(p) from pagos_tappad p where suscripcion_id=20));
+          \o
           select 'CICLO_ANUAL_SQL_OK' as resultado;
           SQL
+      - name: Comprobar acceso SECOP sobre estados SQL del mismo cliente
+        run: |
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from unittest.mock import patch
+          import entregar_alertas_secop as motor
+          for fase, esperado in [('activo',True),('vencido',False),('renovado',True)]:
+              with open('/tmp/'+fase+'.json') as f: datos=json.load(f)
+              def api(metodo, tabla, params=None, datos_escritura=None):
+                  assert metodo=='GET'
+                  filas=datos[tabla] or []
+                  for k,v in (params or {}).items():
+                      if v.startswith('eq.'):
+                          filas=[x for x in filas if str(x.get(k))==v[3:]]
+                  return filas
+              with patch.object(motor,'api',api), patch.dict(os.environ,{'TAPPAD_PROVEEDORES_COMERCIALES':'mercadopago_produccion'}):
+                  assert motor.acceso_comercial_vigente(200,datetime.now(timezone.utc)) == esperado, fase
+              print('SECOP_SQL_ESTADO_OK',fase)
+          PY
