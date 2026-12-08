@@ -234,4 +234,40 @@ jobs:
               with patch.object(motor,'api',api), patch.dict(os.environ,{'TAPPAD_PROVEEDORES_COMERCIALES':'mercadopago_produccion'}):
                   assert motor.acceso_comercial_vigente(200,datetime.now(timezone.utc)) == esperado, fase
               print('SECOP_SQL_ESTADO_OK',fase)
+              import motor_entrega_tappad_v2 as compras
+              import hashlib, tempfile, sys
+              from pathlib import Path
+              from datetime import timedelta
+              from contextlib import ExitStack
+              from unittest.mock import Mock
+              with tempfile.TemporaryDirectory() as d:
+                  root=Path(d)
+                  contenido=b'<html>fixture</html>'
+                  (root/'correo.html').write_bytes(contenido)
+                  (root/'logo.png').write_bytes(b'fixture')
+                  (root/'manifest.json').write_text(json.dumps({'modo':'SOLO_PREPARACION','proveedores':[{'cliente_id':200,'licitacion_ids':[9001],'html':'correo.html','sha256_html':hashlib.sha256(contenido).hexdigest()}]}))
+                  lic={'id':9001,'fuente':'ComprasMX','estatus':'Vigente','fecha_apertura':(datetime.now(timezone.utc)+timedelta(days=5)).isoformat()}
+                  tablas={'clientes':[{'id':200,'empresa':'Fixture','correo':'fixture@example.invalid','activo':True}],'licitaciones':[lic],'notificaciones_enviadas':[],'configuracion_operativa_tappad':[{'clave':'alertas_automaticas_habilitadas','valor':'true'}]}
+                  plantilla='cid:tappad-logo TAPPAD Consultoría ofrece asesoría Descripción completa: Número de procedimiento: Fecha de publicación: Fecha de Junta de aclaraciones: Fecha de apertura de proposiciones: Fecha de fallo: Enlace a documentos del procedimiento:'
+                  llamadas=[]
+                  def frontera(metodo,tabla,*args,**kwargs):
+                      llamadas.append((metodo,tabla))
+                      if metodo=='GET' and tabla=='licitaciones': return [lic]
+                      if metodo=='POST' and tabla=='rpc/tappad_reservar_lote': return False
+                      raise AssertionError('Operacion inesperada')
+                  with ExitStack() as stack:
+                      for k,v in {'MANIFIESTO':root/'manifest.json','HTML_DIR':root,'LOGO':root/'logo.png','consulta':lambda tabla,*a:tablas[tabla],'evaluar':lambda *a:(True,''),'autorizar_envio_real':lambda *a,**kw:(True,''),'construir_correo_html':lambda *a:plantilla,'api':frontera}.items():
+                          stack.enter_context(patch.object(compras,k,v))
+                      stack.enter_context(patch.object(motor,'api',api))
+                      stack.enter_context(patch.dict(os.environ,{'TAPPAD_PROVEEDORES_COMERCIALES':'mercadopago_produccion','TAPPAD_ENVIO_REAL':'SI','TAPPAD_PILOTO_REAL':'NO','SMTP_USER':'fixture@example.invalid','SMTP_APP_PASSWORD':'fixture'}))
+                      stack.enter_context(patch.object(sys,'argv',['motor','--enviar-real']))
+                      smtp=stack.enter_context(patch.object(compras.smtplib,'SMTP',side_effect=AssertionError('SMTP prohibido')))
+                      try:
+                          compras.main()
+                      except SystemExit as exc:
+                          assert str(exc)==('Reserva no confirmada. NO se envia.' if esperado else 'Envio bloqueado: cliente sin acceso comercial vigente 200'),str(exc)
+                      else: raise AssertionError('Se esperaba detener antes de SMTP')
+                      assert (('POST','rpc/tappad_reservar_lote') in llamadas)==esperado
+                      smtp.assert_not_called()
+                  print('COMPRASMX_SQL_ESTADO_OK',fase)
           PY
