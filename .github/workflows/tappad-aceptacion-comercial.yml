@@ -199,7 +199,7 @@ jobs:
           \o
           set session authorization tappad_login_edge;
           set role tappad_activador_privado;
-          do $ declare p bigint; t timestamptz:=now(); begin
+          do $$ declare p bigint; t timestamptz:=now(); begin
             p:=tappad_internal.registrar_pago_comercial(20,'2002',t,4490,'anual');
             if not tappad_internal.tappad_aplicar_activacion_comercial(200,20,p,t,t+interval '1 year','{"verificacion_remota":"confirmada","entorno":"produccion","seller_id":"1","payment_id":"2002","preapproval_id":"anual"}') then raise exception 'renovacion anual'; end if;
           end $$;
