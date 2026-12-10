@@ -16,3 +16,18 @@ jobs:
         with:
           deno-version: v2.5.6
       - run: deno test fiscal/candidato/
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: prueba_local
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f fiscal/candidato/prueba.sql
+        env:
+          PGPASSWORD: prueba_local
