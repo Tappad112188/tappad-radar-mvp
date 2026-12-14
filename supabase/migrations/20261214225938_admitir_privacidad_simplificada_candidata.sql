@@ -1,0 +1,1 @@
+alter table public.documentos_legales_tappad drop constraint documentos_legales_tappad_tipo_check, add constraint documentos_legales_tappad_tipo_check check (tipo in ('terminos','privacidad','politica_comercial','privacidad_simplificada'));
