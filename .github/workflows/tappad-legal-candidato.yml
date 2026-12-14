@@ -21,3 +21,5 @@ jobs:
           npx playwright test tests/legal-candidato-browser.spec.mjs --workers=1
 
       - run: python3 -m unittest discover -s tests -p test_avisos_renovacion_funcional.py -v
+
+      - run: node --test tests/legal-edge-functional.test.mjs
