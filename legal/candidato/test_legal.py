@@ -23,4 +23,22 @@ class Legal(unittest.TestCase):
   js=(ROOT/'portal/app.js').read_text()
   self.assertIn('tappad-cancelar-renovacion',js)
   self.assertIn('data?.renovacion_cancelada',js)
+ def test_checkout_servidor(self):
+  s=(ROOT/'supabase/functions/tappad-checkout-productivo/index.ts').read_text()
+  self.assertIn('docs?.length!==4',s)
+  self.assertIn('if(!plan||!publico||!plan.activo)',s)
+  self.assertLess(s.index('legal_not_released'),s.index('consentimientos_recurrentes_tappad'))
+ def test_integridad_html(self):
+  from html.parser import HTMLParser
+  class Parser(HTMLParser):
+   def __init__(self): super().__init__(); self.inside=False; self.docs=[]
+   def handle_starttag(self,tag,attrs):
+    if tag=='pre': self.inside=True; self.docs.append('')
+   def handle_endtag(self,tag):
+    if tag=='pre': self.inside=False
+   def handle_data(self,data):
+    if self.inside: self.docs[-1]+=data
+  p=Parser(); p.feed((ROOT/'portal/legal-candidato.html').read_text())
+  d=json.loads((ROOT/'legal/candidato/documentos.json').read_text())
+  self.assertEqual(p.docs,list(d['documentos'].values()))
 if __name__=='__main__': unittest.main()
