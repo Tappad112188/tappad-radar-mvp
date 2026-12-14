@@ -19,3 +19,5 @@ jobs:
       - run: |
           python3 -m http.server 8765 &
           npx playwright test tests/legal-candidato-browser.spec.mjs --workers=1
+
+      - run: python3 -m unittest discover -s tests -p test_avisos_renovacion_funcional.py -v
