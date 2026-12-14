@@ -49,7 +49,7 @@ Deno.serve(async req=>{
  const valid=remote.id===mapping.mercadopago_plan_id&&remote.status==="active"&&String(remote.collector_id)===String(seller.id)&&a?.currency_id==="MXN"&&Number(a.transaction_amount)===Number(plan.precio_mxn)&&a.frequency_type==="months"&&Number(a.frequency)===(plan.id===1?1:12)&&Number(plan.precio_mxn)===(plan.id===1?449:4490);
  return {plan_id:plan.id,verified:valid};
  }));
- return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:false,mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
+ return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:false,fecha_cobro_informada:new Date(Date.now()+48*3600000).toISOString(),mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
  }catch{return reply({error:"provider_verification_failed"},502);}
  }
  let body:any;try{body=await req.json()}catch{return reply({error:"invalid_json"},400);}
@@ -59,8 +59,10 @@ Deno.serve(async req=>{
  if(!plan||!publico||!plan.activo)return reply({error:"checkout_not_released"},409);
  const policy=docs.find(d=>d.tipo==="politica_comercial");
  if(body.consentimiento_recurrente!==true||body.version_politica!==policy?.version||body.importe!==Number(plan.precio_mxn)||body.periodicidad!==plan.periodicidad)return reply({error:"recurring_consent_required"},409);
- const {error:consentError}=await db.from("consentimientos_recurrentes_tappad").insert({usuario_id:user.id,cliente_id:clientId,plan_id:plan.id,importe:plan.precio_mxn,periodicidad:plan.periodicidad,version_politica:policy.version});
- if(consentError)return reply({error:"consent_record_failed"},503);
+ const fecha=Date.parse(body.fecha_cobro_informada);
+ if(!Number.isFinite(fecha)||fecha<Date.now()+47*3600000||fecha>Date.now()+49*3600000)return reply({error:"invalid_billing_date"},409);
+ const {data:consent,error:consentError}=await db.from("consentimientos_recurrentes_tappad").insert({usuario_id:user.id,cliente_id:clientId,plan_id:plan.id,importe:plan.precio_mxn,periodicidad:plan.periodicidad,version_politica:policy.version,fecha_cobro_informada:new Date(fecha).toISOString()}).select("id").single();
+ if(consentError||!consent)return reply({error:"consent_record_failed"},503);
  let seller:any;try{seller=await mp("/users/me");if(!seller.id||seller.site_id!=="MLM"||!Array.isArray(seller.tags)||seller.tags.includes("test_user"))throw Error("seller_invalid");
  const {data:m,error:me}=await db.from("mercadopago_planes_tappad").select("mercadopago_plan_id").eq("entorno","produccion").eq("plan_id",plan.id).single();
  if(me||!m||!/^[a-zA-Z0-9_-]+$/.test(m.mercadopago_plan_id))throw Error("mapping_invalid");
@@ -70,15 +72,17 @@ Deno.serve(async req=>{
  const {data:attempt,error:re}=await db.rpc("tappad_reservar_checkout_productivo",{p_cliente:clientId,p_plan:plan.id});
  if(re||!attempt)return reply({error:"reservation_failed"},409);
  const expected=buildCheckout(plan,user.email,attempt.referencia);
+ Object.assign(expected.auto_recurring,{start_date:new Date(fecha).toISOString()});
+ const confirmDate=async(remote:any)=>{const confirmed=Date.parse(remote.next_payment_date);if(!Number.isFinite(confirmed)||confirmed!==fecha)throw Error("billing_date_mismatch");const {error}=await db.from("consentimientos_recurrentes_tappad").update({fecha_cobro_confirmada:new Date(confirmed).toISOString()}).eq("id",consent.id);if(error)throw Error("billing_date_record_failed");};
  if(attempt.estado==="creado"&&attempt.preapproval_id){
- try{const remote=await mp("/preapproval/"+encodeURIComponent(attempt.preapproval_id));const checked=verifyCheckout(remote,expected,String(seller.id));return reply({ok:true,checkout_url:checked.checkout_url,reused:true});}catch{return reply({error:"existing_checkout_requires_review"},409);}
+ try{const remote=await mp("/preapproval/"+encodeURIComponent(attempt.preapproval_id));const checked=verifyCheckout(remote,expected,String(seller.id));await confirmDate(remote);return reply({ok:true,checkout_url:checked.checkout_url,reused:true});}catch{return reply({error:"existing_checkout_requires_review"},409);}
  }
  const {data:claim,error:cl}=await db.from("mercadopago_intentos_contratacion_tappad").update({estado:"en_proceso",actualizado_en:new Date().toISOString()}).eq("id",attempt.intento_id).eq("estado","preparado").select("id").maybeSingle();
  if(cl||!claim)return reply({error:"attempt_requires_review_or_in_progress"},409);
  try{
  const response=await fetch("https://api.mercadopago.com/preapproval",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","X-Idempotency-Key":attempt.referencia},body:JSON.stringify(expected),signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error("provider_creation_failed");
- const checked=verifyCheckout(await response.json(),expected,String(seller.id));
+ const remote=await response.json();const checked=verifyCheckout(remote,expected,String(seller.id));await confirmDate(remote);
  const {error:finish}=await db.rpc("tappad_finalizar_checkout_productivo",{p_intento:attempt.intento_id,p_preapproval:checked.id});
  if(finish)throw Error("local_link_failed");
  return reply({ok:true,checkout_url:checked.checkout_url,reused:false});
