@@ -1,0 +1,34 @@
+name: Aviso de renovación - correo de prueba único
+on:
+  push:
+    branches: [integracion-legal-candidata]
+    paths: ['.github/workflows/aviso-renovacion-correo-prueba.yml']
+permissions:
+  contents: read
+jobs:
+  correo:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Enviar aviso ficticio sin acceso a pagos ni base de datos
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, ssl, smtplib
+          from email.message import EmailMessage
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+          sender=os.environ['SMTP_USER']
+          assert sender.strip().lower()=='tappadcons@gmail.com'
+          date=(datetime.now(ZoneInfo('America/Monterrey'))+timedelta(days=7)).strftime('%d/%m/%Y')
+          m=EmailMessage()
+          m['From']=sender
+          m['To']='gerardotapia112188@gmail.com'
+          m['Subject']='[PRUEBA] TAPPAD Radar | Aviso de próxima renovación'
+          m.set_content(f'PRUEBA SIN VALIDEZ COMERCIAL. No existe un cobro asociado a este mensaje.\n\nPlan mensual: $449.00 MXN. Fecha ficticia de renovación: {date}.\nPuedes cancelar futuras renovaciones desde el portal o solicitar asistencia en tappadcons@gmail.com. La cancelación conserva la vigencia pagada.\nhttps://tappad112188.github.io/tappad-radar-mvp/portal/')
+          with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=25) as s:
+              s.login(sender,os.environ['SMTP_APP_PASSWORD'])
+              assert not s.send_message(m)
+          print('SMTP aceptó el mensaje de prueba')
+          PY
