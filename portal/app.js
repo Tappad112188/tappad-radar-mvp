@@ -46,7 +46,7 @@ if(config){
    const preflight=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
    const fecha=preflight.data?.fecha_cobro_informada;
    if(preflight.error||!fecha||!Number.isFinite(Date.parse(fecha)))return;
-   if(!policy||!confirm("Fecha programada del primer cobro: "+new Date(fecha).toLocaleString("es-MX",{timeZone:"America/Monterrey"})+" (hora de Saltillo). Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
+   if(!policy||!confirm("Primer cobro al autorizar el pago en Mercado Pago. Fecha de referencia: "+new Date(fecha).toLocaleString("es-MX",{timeZone:"America/Monterrey"})+" (hora de Saltillo). Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
    bloquear();
    try{
     const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO",consentimiento_recurrente:true,fecha_cobro_informada:fecha,version_politica:policy.version,importe:plan===1?449:4490,periodicidad:plan===1?"mensual":"anual"}});
