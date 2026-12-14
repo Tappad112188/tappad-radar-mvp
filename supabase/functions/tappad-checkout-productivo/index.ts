@@ -49,7 +49,7 @@ Deno.serve(async req=>{
  const valid=remote.id===mapping.mercadopago_plan_id&&remote.status==="active"&&String(remote.collector_id)===String(seller.id)&&a?.currency_id==="MXN"&&Number(a.transaction_amount)===Number(plan.precio_mxn)&&a.frequency_type==="months"&&Number(a.frequency)===(plan.id===1?1:12)&&Number(plan.precio_mxn)===(plan.id===1?449:4490);
  return {plan_id:plan.id,verified:valid};
  }));
- return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:false,fecha_cobro_informada:new Date(Date.now()+48*3600000).toISOString(),mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
+ return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:false,fecha_cobro_informada:new Date().toISOString(),mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
  }catch{return reply({error:"provider_verification_failed"},502);}
  }
  let body:any;try{body=await req.json()}catch{return reply({error:"invalid_json"},400);}
@@ -60,7 +60,7 @@ Deno.serve(async req=>{
  const policy=docs.find(d=>d.tipo==="politica_comercial");
  if(body.consentimiento_recurrente!==true||body.version_politica!==policy?.version||body.importe!==Number(plan.precio_mxn)||body.periodicidad!==plan.periodicidad)return reply({error:"recurring_consent_required"},409);
  const fecha=Date.parse(body.fecha_cobro_informada);
- if(!Number.isFinite(fecha)||fecha<Date.now()+47*3600000||fecha>Date.now()+49*3600000)return reply({error:"invalid_billing_date"},409);
+ if(!Number.isFinite(fecha)||fecha<Date.now()-15*60000||fecha>Date.now()+60000)return reply({error:"invalid_billing_date"},409);
  const {data:consent,error:consentError}=await db.from("consentimientos_recurrentes_tappad").insert({usuario_id:user.id,cliente_id:clientId,plan_id:plan.id,importe:plan.precio_mxn,periodicidad:plan.periodicidad,version_politica:policy.version,fecha_cobro_informada:new Date(fecha).toISOString()}).select("id").single();
  if(consentError||!consent)return reply({error:"consent_record_failed"},503);
  let seller:any;try{seller=await mp("/users/me");if(!seller.id||seller.site_id!=="MLM"||!Array.isArray(seller.tags)||seller.tags.includes("test_user"))throw Error("seller_invalid");
@@ -72,8 +72,8 @@ Deno.serve(async req=>{
  const {data:attempt,error:re}=await db.rpc("tappad_reservar_checkout_productivo",{p_cliente:clientId,p_plan:plan.id});
  if(re||!attempt)return reply({error:"reservation_failed"},409);
  const expected=buildCheckout(plan,user.email,attempt.referencia);
- Object.assign(expected.auto_recurring,{start_date:new Date(fecha).toISOString()});
- const confirmDate=async(remote:any)=>{const confirmed=Date.parse(remote.next_payment_date);if(!Number.isFinite(confirmed)||confirmed!==fecha)throw Error("billing_date_mismatch");const {error}=await db.from("consentimientos_recurrentes_tappad").update({fecha_cobro_confirmada:new Date(confirmed).toISOString()}).eq("id",consent.id);if(error)throw Error("billing_date_record_failed");};
+ // Immediate first charge: do not schedule a future start_date.
+ const confirmDate=async(remote:any)=>{const confirmed=Date.parse(remote.auto_recurring?.start_date);if(!Number.isFinite(confirmed)||confirmed<fecha-60000||confirmed>Date.now()+60000)throw Error("billing_date_mismatch");const {error}=await db.from("consentimientos_recurrentes_tappad").update({fecha_cobro_confirmada:new Date(confirmed).toISOString()}).eq("id",consent.id);if(error)throw Error("billing_date_record_failed");};
  if(attempt.estado==="creado"&&attempt.preapproval_id){
  try{const remote=await mp("/preapproval/"+encodeURIComponent(attempt.preapproval_id));const checked=verifyCheckout(remote,expected,String(seller.id));await confirmDate(remote);return reply({ok:true,checkout_url:checked.checkout_url,reused:true});}catch{return reply({error:"existing_checkout_requires_review"},409);}
  }
