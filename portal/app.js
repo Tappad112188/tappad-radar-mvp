@@ -33,12 +33,13 @@ if(config){
   el("legal-accept").onsubmit=e=>{e.preventDefault();operar(async()=>{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"aceptar",acepto:el("legal-agree").checked,versiones:legalDocs.map(({tipo,version})=>({tipo,version}))}});if(error||!data?.ok)throw Error("legal");await cargarLegal();await disponibilidad()})};
   el("legal-request").onsubmit=e=>{e.preventDefault();const b=e.submitter;b.disabled=true;operar(async()=>{try{const {data,error}=await db.functions.invoke("tappad-servicios-legales",{body:{accion:"solicitud",tipo:el("legal-type").value,detalle:el("legal-detail").value}});if(error||!data?.ok)throw Error("request");el("legal-detail").value="";await cargarLegal()}finally{b.disabled=false}})};
   async function disponibilidad(){
-   bloquear();const g=generacion;
+   bloquear(); return; // Candidato legal: contratación bloqueada.const g=generacion;
    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
    if(g!==generacion||error||!data?.ok)return;
    for(const b of botones)b.disabled=!(data.planes_habilitados?.includes(Number(b.dataset.plan))||(Number(b.dataset.plan)===1&&data.pilot_checkout_enabled));
   }
   for(const b of botones)b.onclick=async()=>{
+   return; // Candidato legal: impedir contratación incluso mediante evento programático.
    const plan=Number(b.dataset.plan);
    if(![1,3].includes(plan)||!confirm(plan===1?"Continuar a Mercado Pago: $449 MXN cada mes.":"Continuar a Mercado Pago: $4,490 MXN cada año."))return;
    const policy=legalDocs.find(d=>d.tipo==="politica_comercial");
@@ -67,7 +68,7 @@ if(config){
   el("empresa").onchange=()=>operar(cambiarEmpresa);
   el("buscar-giros").onsubmit=e=>{e.preventDefault();operar(async()=>{const servicio=giros;const rows=await servicio.buscar(el("consulta-giro").value);if(servicio!==giros)return;const list=el("resultados-giros");list.replaceChildren();for(const g of rows){const d=document.createElement("div");d.className="item";d.textContent=g.sistema+" · "+g.descripcion+" ";const b=document.createElement("button");b.type="button";b.textContent="Agregar";b.onclick=()=>operar(async()=>{if(servicio!==giros)return;await servicio.agregarCatalogo(g);await listarGiros()});d.append(b);list.append(d)}if(!rows.length)item(list,"Sin coincidencias. Puedes agregar un giro manual.")})};
   el("manual-giro").onsubmit=e=>{e.preventDefault();operar(async()=>{await giros.agregarManual(el("texto-giro").value);el("texto-giro").value="";await listarGiros()})};
-  const registroHabilitado=config.REGISTRO_PUBLICO===true;
+  const registroHabilitado=false; // Candidato legal: no recopilar datos nuevos hasta publicar aviso definitivo.
   el("signup-button").disabled=!registroHabilitado;
   el("signup").onsubmit=async e=>{
    e.preventDefault();
