@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   pruebas:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: python3 legal/candidato/test_legal.py -v
