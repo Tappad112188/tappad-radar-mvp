@@ -29,6 +29,7 @@ Deno.serve(async req=>{
  const {data:accepted,error:acceptError}=await db.from("consentimientos_legales_tappad").select("tipo,version").eq("usuario_id",user.id).eq("cliente_id",clientId);
  if(acceptError||!docs.every(d=>accepted?.some(a=>a.tipo===d.tipo&&a.version===d.version)))return reply({error:"legal_acceptance_required"},409);
  const publico=Deno.env.get("TAPPAD_CHECKOUT_PUBLICO")==="SI";
+ if(!publico)return reply({error:"checkout_not_released"},409);
  const token=Deno.env.get("MERCADOPAGO_PROD_ACCESS_TOKEN");
  if(!token)return reply({error:"configuration_missing"},503);
  const mp=async(path:string)=>{const r=await fetch("https://api.mercadopago.com"+path,{headers:{Authorization:"Bearer "+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw new Error("provider_http_"+r.status);return await r.json();};
@@ -48,7 +49,7 @@ Deno.serve(async req=>{
  const valid=remote.id===mapping.mercadopago_plan_id&&remote.status==="active"&&String(remote.collector_id)===String(seller.id)&&a?.currency_id==="MXN"&&Number(a.transaction_amount)===Number(plan.precio_mxn)&&a.frequency_type==="months"&&Number(a.frequency)===(plan.id===1?1:12)&&Number(plan.precio_mxn)===(plan.id===1?449:4490);
  return {plan_id:plan.id,verified:valid};
  }));
- return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:Number(clientId)===4&&user.email?.toLowerCase()==="tappadcons@gmail.com",mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
+ return reply({ok:checks.every(c=>c.verified),checks,checkout_enabled:publico,planes_habilitados:plans.filter(p=>publico&&p.activo).map(p=>p.id),pilot_checkout_enabled:false,mode:"remote_read_only_preflight"},checks.every(c=>c.verified)?200:502);
  }catch{return reply({error:"provider_verification_failed"},502);}
  }
  let body:any;try{body=await req.json()}catch{return reply({error:"invalid_json"},400);}
