@@ -73,7 +73,7 @@ def main(apply=False):
                     totals["duplicadas"]+=1
                     if existing[0]["estado"]!="enviado": totals["errores"]+=1
                     continue
-                if due_days(when,now)<5: totals["tardias"]+=1
+                if due_days(when,now)<7: totals["tardias"]+=1
                 if not apply: continue
                 fresh=db("suscripciones_tappad",{"select":"renovacion_cancelada_en","id":"eq."+str(sid),"estado":"eq.activa","limit":1})
                 if len(fresh)!=1 or fresh[0]["renovacion_cancelada_en"]: continue
