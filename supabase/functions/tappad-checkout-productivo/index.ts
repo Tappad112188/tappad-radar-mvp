@@ -24,7 +24,8 @@ Deno.serve(async req=>{
  if(ce||!client?.activo||String(client.correo).toLowerCase()!==user.email.toLowerCase())return reply({error:"buyer_client_mismatch"},403);
  const {data:cfg,error:legalError}=await db.from("configuracion_legal_tappad").select("aprobado").eq("id",true).single();
  const {data:docs,error:docError}=await db.from("documentos_legales_tappad").select("tipo,version").eq("aprobado",true);
- if(legalError||docError||!cfg?.aprobado||docs?.length!==3)return reply({error:"legal_not_released"},409);
+ const tipos=["terminos","privacidad","privacidad_simplificada","politica_comercial"];
+ if(legalError||docError||!cfg?.aprobado||docs?.length!==4||!tipos.every(t=>docs.filter(d=>d.tipo===t).length===1)||new Set(docs.map(d=>d.version)).size!==1)return reply({error:"legal_not_released"},409);
  const {data:accepted,error:acceptError}=await db.from("consentimientos_legales_tappad").select("tipo,version").eq("usuario_id",user.id).eq("cliente_id",clientId);
  if(acceptError||!docs.every(d=>accepted?.some(a=>a.tipo===d.tipo&&a.version===d.version)))return reply({error:"legal_acceptance_required"},409);
  const publico=Deno.env.get("TAPPAD_CHECKOUT_PUBLICO")==="SI";
@@ -54,7 +55,7 @@ Deno.serve(async req=>{
  if(body?.confirm!=="CREAR_CHECKOUT_PRODUCTIVO"||![1,3].includes(body.plan_id))return reply({error:"explicit_confirmation_required"},400);
  const plan=plans?.find(p=>p.id===body.plan_id);
  const pilot=Number(clientId)===4&&user.email?.toLowerCase()==="tappadcons@gmail.com"&&body.plan_id===1;
- if(!plan||!(pilot||(publico&&plan.activo)))return reply({error:"checkout_not_released"},409);
+ if(!plan||!publico||!plan.activo)return reply({error:"checkout_not_released"},409);
  const policy=docs.find(d=>d.tipo==="politica_comercial");
  if(body.consentimiento_recurrente!==true||body.version_politica!==policy?.version||body.importe!==Number(plan.precio_mxn)||body.periodicidad!==plan.periodicidad)return reply({error:"recurring_consent_required"},409);
  const {error:consentError}=await db.from("consentimientos_recurrentes_tappad").insert({usuario_id:user.id,cliente_id:clientId,plan_id:plan.id,importe:plan.precio_mxn,periodicidad:plan.periodicidad,version_politica:policy.version});
