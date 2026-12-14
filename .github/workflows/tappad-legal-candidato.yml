@@ -1,0 +1,13 @@
+name: TAPPAD legal candidato
+on:
+  push:
+    branches: [integracion-legal-candidata]
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 legal/candidato/test_legal.py -v
+      - run: node --input-type=module --check < portal/app.js
