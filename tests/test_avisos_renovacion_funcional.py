@@ -23,7 +23,7 @@ class Avisos(unittest.TestCase):
             if t=="avisos_renovacion_tappad":
                 if method=="POST": saved.append(dict(id=1,estado="reservado")); return saved
                 if method=="PATCH":
-                    if saved: saved[0].update(data)
+                    if saved and ("estado=eq.reservado" not in url or saved[0]["estado"]=="reservado"): saved[0].update(data)
                     return None
                 return saved
             raise AssertionError(url)
