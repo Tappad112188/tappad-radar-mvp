@@ -43,10 +43,13 @@ if(config){
    const plan=Number(b.dataset.plan);
    if(![1,3].includes(plan)||!confirm(plan===1?"Continuar a Mercado Pago: $449 MXN cada mes.":"Continuar a Mercado Pago: $4,490 MXN cada año."))return;
    const policy=legalDocs.find(d=>d.tipo==="politica_comercial");
-   if(!policy||!confirm("Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
+   const preflight=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
+   const fecha=preflight.data?.fecha_cobro_informada;
+   if(preflight.error||!fecha||!Number.isFinite(Date.parse(fecha)))return;
+   if(!policy||!confirm("Fecha programada del primer cobro: "+new Date(fecha).toLocaleString("es-MX",{timeZone:"America/Monterrey"})+" (hora de Saltillo). Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
    bloquear();
    try{
-    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO",consentimiento_recurrente:true,version_politica:policy.version,importe:plan===1?449:4490,periodicidad:plan===1?"mensual":"anual"}});
+    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO",consentimiento_recurrente:true,fecha_cobro_informada:fecha,version_politica:policy.version,importe:plan===1?449:4490,periodicidad:plan===1?"mensual":"anual"}});
     if(error||!data?.ok)throw Error("checkout");
     const link=new URL(data.checkout_url);
     if(link.protocol!=="https:"||!["www.mercadopago.com.mx","mercadopago.com.mx"].includes(link.hostname)||link.username||link.password||link.port||link.pathname!=="/subscriptions/checkout")throw Error("url");
