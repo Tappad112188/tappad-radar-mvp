@@ -43,10 +43,13 @@ if(config){
    const plan=Number(b.dataset.plan);
    if(![1,3].includes(plan)||!confirm(plan===1?"Continuar a Mercado Pago: $449 MXN cada mes.":"Continuar a Mercado Pago: $4,490 MXN cada año."))return;
    const policy=legalDocs.find(d=>d.tipo==="politica_comercial");
-   if(!policy||!confirm("Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
+   const preflight=await db.functions.invoke("tappad-checkout-productivo",{method:"GET"});
+   const fecha=preflight.data?.fecha_cobro_informada;
+   if(preflight.error||!fecha||!Number.isFinite(Date.parse(fecha)))return;
+   if(!policy||!confirm("Primer cobro al autorizar el pago en Mercado Pago. Fecha de referencia: "+new Date(fecha).toLocaleString("es-MX",{timeZone:"America/Monterrey"})+" (hora de Saltillo). Autorizo expresamente los cobros recurrentes de "+(plan===1?"$449 MXN cada mes":"$4,490 MXN cada año")+" hasta cancelar la renovación."))return;
    bloquear();
    try{
-    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO",consentimiento_recurrente:true,version_politica:policy.version,importe:plan===1?449:4490,periodicidad:plan===1?"mensual":"anual"}});
+    const {data,error}=await db.functions.invoke("tappad-checkout-productivo",{body:{plan_id:plan,confirm:"CREAR_CHECKOUT_PRODUCTIVO",consentimiento_recurrente:true,fecha_cobro_informada:fecha,version_politica:policy.version,importe:plan===1?449:4490,periodicidad:plan===1?"mensual":"anual"}});
     if(error||!data?.ok)throw Error("checkout");
     const link=new URL(data.checkout_url);
     if(link.protocol!=="https:"||!["www.mercadopago.com.mx","mercadopago.com.mx"].includes(link.hostname)||link.username||link.password||link.port||link.pathname!=="/subscriptions/checkout")throw Error("url");
@@ -68,7 +71,7 @@ if(config){
   el("empresa").onchange=()=>operar(cambiarEmpresa);
   el("buscar-giros").onsubmit=e=>{e.preventDefault();operar(async()=>{const servicio=giros;const rows=await servicio.buscar(el("consulta-giro").value);if(servicio!==giros)return;const list=el("resultados-giros");list.replaceChildren();for(const g of rows){const d=document.createElement("div");d.className="item";d.textContent=g.sistema+" · "+g.descripcion+" ";const b=document.createElement("button");b.type="button";b.textContent="Agregar";b.onclick=()=>operar(async()=>{if(servicio!==giros)return;await servicio.agregarCatalogo(g);await listarGiros()});d.append(b);list.append(d)}if(!rows.length)item(list,"Sin coincidencias. Puedes agregar un giro manual.")})};
   el("manual-giro").onsubmit=e=>{e.preventDefault();operar(async()=>{await giros.agregarManual(el("texto-giro").value);el("texto-giro").value="";await listarGiros()})};
-  const registroHabilitado=config.REGISTRO_PUBLICO===true;
+  const registroHabilitado=false; // Pendiente de aviso de privacidad definitivo.
   el("signup-button").disabled=!registroHabilitado;
   el("signup").onsubmit=async e=>{
    e.preventDefault();
